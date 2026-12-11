@@ -35,7 +35,7 @@ UP_SMOOTH_GROUND = 18.0     # suavizado de orientación en suelo
 UP_SMOOTH_AIR = 4.0         # suavizado de orientación en el aire
 UP_SMOOTH_NEAR = 9.0        # cerca de una superficie, se alinea más rápido
 RESPAWN_DISTANCE = 1500.0   # distancia a la superficie más cercana que fuerza reaparecer
-RESPAWN_AIR_TIME = 14.0
+RESPAWN_AIR_TIME = 25.0    # los viajes entre planetas grandes son largos
 
 # --- Gravedad ---------------------------------------------------------------
 GRAVITY_CORE_BAND = 55.0    # altura sobre la cima más alta con gravedad completa
@@ -44,7 +44,7 @@ GRAVITY_TRANSITION = 0.15   # el 2º planeta debe aportar al menos este % para h
 
 # --- Cámara ---------------------------------------------------------------
 ZOOM_DEFAULT = 1.4
-ZOOM_MIN = 0.45
+ZOOM_MIN = 0.06
 ZOOM_MAX = 2.6
 ZOOM_AIR_FACTOR = 0.8       # se aleja un poco en el aire para ver destinos
 CAM_POS_SMOOTH = 6.5
@@ -63,3 +63,39 @@ AMBIENT_LIGHT = 0.05
 SHADE_LEVELS = 6
 ATMOSPHERE_WIDTH = 9.0
 SPACE_COLOR = (7, 6, 15)
+
+# --- Mundo ampliado -----------------------------------------------------------
+WALK_SPEED_SPRINT = 210.0   # SHIFT: correr para explorar planetas grandes
+RESPAWN_DISTANCE_FAR = 6000.0
+SYSTEM_RADIUS = 9000.0      # más allá, una roca se considera escapada del sistema
+LARGE_BODY_RADIUS = 200.0   # a partir de este radio se usa el render de planeta grande
+LARGE_TEXEL = 2.0           # unidades de mundo por texel de la textura de cara (planetas grandes)
+DISCOVERY_RADIUS = 70.0     # distancia (u) para descubrir un hito
+RESOURCE_PICK_RADIUS = 9.0
+
+# Agua / lava / hielo (planetas grandes)
+WATER_GRAVITY = 0.35        # fracción de gravedad al nadar
+WATER_DRAG = 2.2            # 1/s
+SWIM_IMPULSE = 190.0
+SWIM_COOLDOWN = 0.28
+WATER_WALK_FACTOR = 0.6
+LAVA_BOUNCE = 430.0
+ICE_DECEL_FACTOR = 0.12     # fricción sobre hielo (fracción del frenado normal)
+ICE_ACCEL_FACTOR = 0.45
+
+# --- Física orbital -----------------------------------------------------------
+ORBITAL_G = 1.0             # constante gravitatoria (las masas están en unidades de juego)
+ORBIT_DT = 1.0 / 240.0      # paso del integrador orbital (leapfrog); configurable
+ORBIT_SOFTENING = 4.0       # suavizado (u) para evitar singularidades
+BODY_RESTITUTION = 0.25     # coeficiente de restitución en choques entre cuerpos
+
+# --- Rocas --------------------------------------------------------------------
+MAX_ROCKS = 48              # rocas activas simultáneas (configurable)
+THROW_MIN_SPEED = 60.0
+THROW_MAX_SPEED = 480.0
+THROW_CHARGE_TIME = 1.1     # segundos para la carga completa
+ROCK_SHATTER_SPEED = 150.0  # por encima de esta velocidad de impacto, la roca se rompe
+ROCK_REST_LIFETIME = 90.0   # segundos que una roca posada permanece en la superficie
+PREDICT_DT = 1.0 / 30.0
+PREDICT_STEPS = 300         # 10 s de predicción de trayectoria
+PREDICT_REFRESH = 0.08      # s entre recálculos de la predicción

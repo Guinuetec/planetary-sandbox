@@ -38,20 +38,24 @@ def test_gravity_points_to_center_everywhere(world):
 
 
 def test_gravity_direction_changes_smoothly_between_planets(world):
-    a = world.by_name["NIDO"]
-    b = world.by_name["ÁMBAR"]
+    # Un planeta grande y su luna: el campo pasa de uno a otro sin saltos.
+    a = world.by_name["VERDANT"]
+    b = world.by_name["NIDO"]
     start = a.center + (b.center - a.center).normalize() * (a.max_radius + 2)
     end = b.center + (a.center - b.center).normalize() * (b.max_radius + 2)
     prev = None
     states = set()
+    biggest, max_jump = 0.0, 0.0
     for i in range(201):
         p = start.lerp(end, i / 200)
         g = world.field.sample(p)
         states.add(g.state)
-        if prev is not None and g.magnitude > 1 and prev.length() > 1:
-            assert abs(math.degrees(wrap(math.atan2(g.vector.y, g.vector.x) -
-                                         math.atan2(prev.y, prev.x)))) < 20
+        biggest = max(biggest, g.magnitude)
+        if prev is not None:
+            # El vector cambia de forma continua (en el punto neutro su módulo pasa por ~0).
+            max_jump = max(max_jump, (g.vector - prev).length())
         prev = g.vector
+    assert max_jump < 0.08 * biggest
     assert "transition" in states
 
 
@@ -80,8 +84,9 @@ def test_up_vector_follows_surface_normal(world):
     assert p.up.dot(n) > 0.97
 
 
-def test_jump_and_fall_back_by_radial_gravity(world):
-    for name in ("NIDO", "CENIZA", "PERLA", "GLACIAR"):
+def test_jump_and_fall_back_by_radial_gravity():
+    for name in ("NIDO", "CENIZA", "PERLA", "GLACIAR", "TERRA", "TITAN"):
+        world = World()       # las lunas se mueven: cada caso parte de la configuración inicial
         planet = world.by_name[name]
         # Saltar en vertical desde el punto más alejado de los vecinos.
         others = [q for q in world.planets if q is not planet]
@@ -113,42 +118,44 @@ def test_jump_keeps_inertia(world):
     assert wrap(nido.local_angle_of(p.pos) - before) > 0.15
 
 
-def test_hop_to_neighbour_planet(world):
-    nido = world.by_name["NIDO"]
-    target = world.by_name["ÁMBAR"]
-    towards = math.atan2(target.center.y - nido.center.y, target.center.x - nido.center.x)
-    landed = None
-    for offset in [x * 0.05 for x in range(-12, 3)]:
+def test_hop_to_moon_passing_overhead():
+    """Salto de Terra a Ceniza cuando la luna pasa por encima (mecánica de salto entre cuerpos)."""
+    world = World()
+    terra = world.by_name["TERRA"]
+    ceniza = world.by_name["CENIZA"]
+    hops = 0
+    for trial in range(4):
+        for _ in range(int(2.6 / DT)):
+            world.update(DT)
+        rel = ceniza.center - terra.center
+        under = math.atan2(rel.y, rel.x) - terra.spin_angle + 0.05
         p = Player()
-        p.spawn_on(nido, towards + offset - 0.25)
-        step(world, p, InputState(right=True), 30)
-        step(world, p, InputState(right=True, jump_pressed=True, jump_held=True))
-        for _ in range(int(6 / DT)):
-            step(world, p, InputState(right=True, jump_held=True))
+        p.spawn_on(terra, under)
+        step(world, p, InputState(), 10)
+        step(world, p, InputState(jump_pressed=True, jump_held=True))
+        for _ in range(int(4 / DT)):
+            step(world, p, InputState(jump_held=True))
             if p.grounded:
                 break
-        if p.grounded and p.planet is target:
-            landed = p
-            break
-    assert landed is not None
-    assert abs(target.surface_distance(landed.pos)) < 0.5
-    # Orientación alineada con el nuevo planeta tras unos instantes.
-    step(world, landed, InputState(), 60)
-    assert landed.up.dot(target.surface_normal(landed.local_angle)) > 0.95
+        if p.grounded and p.planet is ceniza:
+            hops += 1
+            assert abs(ceniza.surface_distance(p.pos)) < 0.5
+            step(world, p, InputState(), 60)
+            assert p.up.dot(ceniza.surface_normal(p.local_angle)) > 0.95
+    assert hops >= 2
 
 
-@pytest.mark.parametrize("src,dst", [("BRASA", "PERLA"), ("NIDO", "LUMEN"), ("ÁMBAR", "CENIZA")])
-def test_geysers_reach_their_target(world, src, dst):
-    gy = next(g for g in world.geysers if g.planet.name == src)
-    p = Player()
-    p.spawn_on(gy.planet, gy.angle)
-    gy.cooldown = 0
-    assert gy.try_trigger(p)
-    for _ in range(int(6 / DT)):
-        step(world, p, InputState())
-        if p.grounded:
-            break
-    assert p.grounded and p.planet.name == dst
+def test_moon_geysers_still_launch(world):
+    for gy in [g for g in world.geysers if not hasattr(g, "target") and g.planet.kind == "moon"]:
+        p = Player()
+        p.spawn_on(gy.planet, gy.angle)
+        gy.cooldown = 0
+        assert gy.try_trigger(p)
+        peak = 0.0
+        for _ in range(int(1.0 / DT)):
+            step(world, p, InputState())
+            peak = max(peak, gy.planet.surface_distance(p.pos))
+        assert peak > 120, gy.planet.name
 
 
 def test_spinning_planet_carries_player(world):

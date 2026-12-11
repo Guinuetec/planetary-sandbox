@@ -9,6 +9,7 @@ que el patrón no "baila" al girar la cámara.
 """
 from __future__ import annotations
 
+import bisect
 import math
 
 import numpy as np
@@ -97,16 +98,27 @@ class PlanetRenderer:
     def __init__(self):
         self.visuals: dict[int, PlanetVisual] = {}
 
-    def visual(self, planet) -> PlanetVisual:
+    @staticmethod
+    def is_large(planet) -> bool:
+        return (planet.large is not None or planet.kind == "gas"
+                or planet.radius >= S.LARGE_BODY_RADIUS)
+
+    def visual(self, planet):
         v = self.visuals.get(planet.index)
         if v is None:
-            v = PlanetVisual(planet)
+            if self.is_large(planet):
+                from large_render import LargeBodyVisual
+                v = LargeBodyVisual(planet)
+            else:
+                v = PlanetVisual(planet)
             self.visuals[planet.index] = v
         return v
 
     # ------------------------------------------------------------------
     def draw_planet(self, canvas: pygame.Surface, planet, cam, t: float) -> bool:
         v = self.visual(planet)
+        if not isinstance(v, PlanetVisual):
+            return v.draw(canvas, planet, cam, t)
         z = cam.zoom
         sc = cam.world_to_screen(planet.center)
         ext = (planet.max_radius + S.ATMOSPHERE_WIDTH + 1) * z
@@ -187,11 +199,33 @@ class PlanetRenderer:
         W, H = canvas.get_size()
         ls = cam.world_vec_to_screen(Vector2(_LX, _LY))
         sc_center = cam.world_to_screen(planet.center)
-        reach = (planet.max_radius + 20) * z
+        reach = (planet.max_radius + 60) * z
         if (sc_center.x + reach < 0 or sc_center.x - reach > W or
                 sc_center.y + reach < 0 or sc_center.y - reach > H):
             return
-        for d in planet.decorations:
+        decos = planet.decorations
+        angles = getattr(planet, "decor_angles", None)
+        if angles and len(decos) > 24:
+            # Solo el arco visible: ángulo local del centro de pantalla ± semiancho.
+            if z < 0.22:
+                return          # vista lejana: los detalles serían sub-píxel
+            view = cam.screen_to_world(Vector2(W / 2, H / 2)) if hasattr(cam, "screen_to_world") else cam.center
+            rel = view - planet.center
+            dist = max(rel.length(), planet.radius * 0.5)
+            half_w = math.hypot(W, H) * 0.5 / z + 60
+            if half_w < dist:
+                span = math.asin(min(1.0, half_w / dist)) + 0.02
+                mid = (math.atan2(rel.y, rel.x) - planet.spin_angle) % TAU
+                lo, hi = mid - span, mid + span
+                idx = []
+                for a0, a1 in ((lo, hi), (lo + TAU, hi + TAU), (lo - TAU, hi - TAU)):
+                    i0 = bisect.bisect_left(angles, max(0.0, a0))
+                    i1 = bisect.bisect_right(angles, min(TAU, a1))
+                    idx.extend(range(i0, i1))
+                decos = [decos[i] for i in sorted(set(idx))]
+        for d in decos:
+            if z < 0.5 and d.height < 10:
+                continue
             base = cam.world_to_screen(planet.surface_point(d.angle))
             if base.x < -30 or base.x > W + 30 or base.y < -30 or base.y > H + 30:
                 continue

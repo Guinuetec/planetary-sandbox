@@ -30,17 +30,18 @@ def test_controls_through_events(game):
     g = game
     p = g.player
     run(g, 10)
-    assert p.grounded and p.planet.name == "NIDO"
+    assert p.grounded and p.planet.name == "TERRA"
     a0 = p.local_angle
     key(pygame.K_d)
     run(g, 60)
     key(pygame.K_d, False)
-    assert ((p.local_angle - a0 + math.pi) % math.tau - math.pi) > 0.3
+    # Distancia recorrida sobre la superficie (radio de Terra ~380 u).
+    assert ((p.local_angle - a0 + math.pi) % math.tau - math.pi) * p.planet.height_at(p.local_angle) > 80
     a1 = p.local_angle
     key(pygame.K_a)
     run(g, 60)
     key(pygame.K_a, False)
-    assert ((p.local_angle - a1 + math.pi) % math.tau - math.pi) < -0.3
+    assert ((p.local_angle - a1 + math.pi) % math.tau - math.pi) * p.planet.height_at(p.local_angle) < -80
     run(g, 30)
     key(pygame.K_SPACE)
     run(g, 6)

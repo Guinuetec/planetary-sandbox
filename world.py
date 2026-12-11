@@ -1,83 +1,158 @@
-"""Mundo: disposición del sistema planetario, objetos y efectos."""
+"""Mundo: sistema planetario, física orbital, rocas, objetos y efectos."""
 from __future__ import annotations
 
+import copy
 import math
 import random
 
+import numpy as np
 from pygame.math import Vector2
 
-from entities import Geyser, Shard
+import settings as S
+import system_config as C
+from entities import Geyser, Launcher, Shard
+from orbital import OrbitalSystem
 from particles import ParticleSystem
 from physics import GravityField
-from planet import Planet, PlanetSpec
-
-# Sistema planetario. Las distancias están pensadas para que un salto normal
-# alcance el campo del vecino y los géiseres lleguen a los planetas lejanos.
-PLANET_SPECS = [
-    PlanetSpec("NIDO", "garden", (0, 0), 90, gravity=700, influence=150, seed=11),
-    PlanetSpec("ÁMBAR", "desert", (300, -112), 58, gravity=680, influence=150, seed=23),
-    PlanetSpec("CENIZA", "moon", (345, -335), 36, gravity=720, influence=165, spin=0.22, seed=37),
-    PlanetSpec("GLACIAR", "ice", (-322, -135), 72, gravity=690, influence=150, spin=0.05, seed=41),
-    PlanetSpec("LUMEN", "fungal", (-172, -400), 54, gravity=700, influence=160, seed=53),
-    PlanetSpec("BRASA", "volcanic", (-46, 392), 105, gravity=760, influence=165, seed=67),
-    PlanetSpec("PERLA", "pearl", (300, 290), 26, gravity=700, influence=165, seed=79),
-]
-
-# (planeta origen, planeta destino al que apunta, potencia)
-GEYSERS = [
-    ("BRASA", "PERLA", 560.0),
-    ("NIDO", "LUMEN", 470.0),
-    ("ÁMBAR", "CENIZA", 400.0),
-]
-
-SHARDS_PER_PLANET = {
-    "NIDO": 4, "ÁMBAR": 3, "CENIZA": 2, "GLACIAR": 3, "LUMEN": 3, "BRASA": 3, "PERLA": 2,
-}
+from planet import Planet
+from rocks import RockSystem
 
 
 class World:
-    def __init__(self, seed: int = 2024):
+    def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
+                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS):
         random.seed(seed)
-        specs = {s.name: s for s in PLANET_SPECS}
-        geyser_angles = []
-        for src, dst, power in GEYSERS:
-            a = specs[src].center
-            b = specs[dst].center
-            ang = math.atan2(b[1] - a[1], b[0] - a[0])
-            specs[src].reserved_angles.append(ang)
-            geyser_angles.append((src, ang, power))
+        specs = copy.deepcopy(C.BODIES if specs is None else specs)
+        launchers = C.LAUNCHERS if launchers is None else launchers
+        moon_geysers = C.MOON_GEYSERS if moon_geysers is None else moon_geysers
+        shards = C.SHARDS_PER_BODY if shards is None else shards
 
-        self.planets = [Planet(s, i) for i, s in enumerate(PLANET_SPECS)]
-        self.by_name = {p.name: p for p in self.planets}
+        # Reservar los ángulos de géiseres y lanzaderas antes de decorar.
+        by_spec = {s.name: s for s in specs}
+        for name, ang, _ in moon_geysers:
+            if name in by_spec:
+                by_spec[name].reserved_angles.append(ang)
+
+        # Crear los cuerpos (padres antes que hijos) y colocar las órbitas iniciales.
+        self.planets: list[Planet] = []
+        self.by_name: dict[str, Planet] = {}
+        ordered = [s for s in specs if s.parent is None] + [s for s in specs if s.parent is not None]
+        for i, spec in enumerate(ordered):
+            if progress:
+                progress(spec.name, i, len(ordered))
+            p = Planet(spec, i)
+            if spec.parent:
+                parent = self.by_name[spec.parent]
+                rp = spec.orbit_radius
+                ang = spec.orbit_phase
+                p.center = parent.center + Vector2(math.cos(ang), math.sin(ang)) * rp
+                speed = math.sqrt(parent.mu * (1.0 + spec.eccentricity) / rp)
+                tangent = Vector2(-math.sin(ang), math.cos(ang)) * spec.orbit_dir
+                p.velocity = parent.velocity + tangent * speed
+            self.planets.append(p)
+            self.by_name[p.name] = p
+
         self.field = GravityField(self.planets)
+        self.orbits = OrbitalSystem(self.planets)
+        self.rocks = RockSystem(max_rocks)
         self.particles = ParticleSystem()
-        self.geysers = [Geyser(self.by_name[n], ang, pw) for n, ang, pw in geyser_angles]
+
+        self.geysers: list[Geyser] = []
+        for name, ang, power in moon_geysers:
+            if name in self.by_name:
+                self.geysers.append(Geyser(self.by_name[name], ang, power))
+        for p in self.planets:
+            if p.large is not None:
+                for ang in p.large.geyser_angles:
+                    self.geysers.append(Geyser(p, ang, 420.0))
+        self.launchers: list[Launcher] = []
+        for src, dst, power in launchers:
+            if src in self.by_name and dst in self.by_name:
+                lc = Launcher(self.by_name[src], self.by_name[dst], power or self.launch_power(src, dst))
+                # Desplazada del punto de llegada de los vuelos entrantes (frente al destino).
+                lc.angle = self.dry_angle_near(lc.planet, lc.angle + 70.0 / lc.planet.radius)
+                self.launchers.append(lc)
+                self.geysers.append(lc)
 
         self.shards: list[Shard] = []
         rng = random.Random(seed + 5)
         for p in self.planets:
-            count = SHARDS_PER_PLANET.get(p.name, 2)
+            if p.kind == "gas":
+                continue
+            count = shards.get(p.name, 1)
             base = rng.uniform(0, math.tau)
             for i in range(count):
                 ang = base + math.tau * i / count + rng.uniform(-0.3, 0.3)
                 alt = rng.uniform(16, 52)
                 self.shards.append(Shard(p, ang, alt))
 
-        self.spawn_planet = self.planets[0]
-        self.spawn_angle = -math.pi / 2
+        start = self.by_name.get("TERRA", self.planets[0])
+        self.spawn_planet = start
+        self.spawn_angle = self._dry_spawn_angle(start)
         self.time = 0.0
+        self.inventory: dict[str, int] = {}
+        self.discovered: set[str] = set()
+        self.visited: set[str] = set()
 
+    # ------------------------------------------------------------------
+    def _dry_spawn_angle(self, planet) -> float:
+        """Ángulo de aparición: tierra firme, sin líquido y lo más plana posible."""
+        if planet.large is None:
+            return -math.pi / 2
+        best, best_score = -math.pi / 2, -1e9
+        for k in range(720):
+            a = k / 720 * math.tau
+            level, kind = planet.liquid_at(a)
+            if kind:
+                continue
+            # Lejos de géiseres y lanzaderas: caminar al empezar no debe lanzar al jugador.
+            if any(g.planet is planet and abs((g.angle - a + math.pi) % math.tau - math.pi) * planet.radius < 180
+                   for g in self.geysers):
+                continue
+            score = -abs(planet.slope_at(a)) - abs(planet.height_at(a) - planet.radius - 8) * 0.2
+            if score > best_score:
+                best, best_score = a, score
+        return best
+
+    @staticmethod
+    def dry_angle_near(planet, angle: float, max_shift: float = 0.6) -> float:
+        """Ángulo más cercano sin líquido y con poca pendiente (lanzaderas, reapariciones)."""
+        if planet.large is None:
+            return angle
+        steps = 240
+        for k in range(steps + 1):
+            for sgn in (1, -1):
+                a = angle + sgn * max_shift * k / steps
+                if planet.liquid_at(a)[1]:
+                    continue
+                if abs(planet.slope_at(a)) / planet.height_at(a) < 0.12:
+                    return a % math.tau
+        return angle
+
+    def launch_power(self, src: str, dst: str) -> float:
+        """Potencia de lanzadera calibrada para cruzar la distancia entre planetas."""
+        a, b = self.by_name[src], self.by_name[dst]
+        gap = (b.center - a.center).length() - a.max_radius - b.max_radius
+        return 470.0 + gap * 0.085
+
+    # ------------------------------------------------------------------
     def update(self, dt: float) -> None:
         self.time += dt
         for p in self.planets:
             p.update(dt)
+        self.orbits.step(dt, self.rocks)
+        self.rocks.post_step(dt, self.planets, self.orbits)
         for g in self.geysers:
             g.update(dt, self.particles, g.planet.biome.atmosphere)
         self.particles.update(dt)
 
+    def throw_rock(self, origin: Vector2, velocity: Vector2) -> int:
+        return self.rocks.spawn((origin.x, origin.y), (velocity.x, velocity.y), self.orbits)
+
     def nearest_planet(self, pos: Vector2):
         return min(self.planets, key=lambda p: p.surface_distance(pos))
 
+    # ------------------------------------------------------------------
     @property
     def shards_total(self) -> int:
         return len(self.shards)
@@ -85,3 +160,17 @@ class World:
     @property
     def shards_collected(self) -> int:
         return sum(1 for s in self.shards if s.collected)
+
+    @property
+    def landmarks(self):
+        for p in self.planets:
+            if p.large is not None:
+                for lm in p.large.landmarks:
+                    yield p, lm
+
+    @property
+    def landmarks_total(self) -> int:
+        return sum(1 for _ in self.landmarks)
+
+    def body_positions(self) -> np.ndarray:
+        return self.orbits.pos

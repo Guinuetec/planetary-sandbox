@@ -48,10 +48,43 @@ class Geyser:
         self.flash = 1.0
         n = self.normal()
         tangent = Vector2(-n.y, n.x)
-        vel = n * self.power + tangent * (player.ground_speed * 0.3) \
-            + self.planet.spin_velocity(player.pos)
-        player.launch(vel)
+        vel = self.launch_direction(n) * self.power + tangent * (player.ground_speed * 0.3) \
+            + self.planet.surface_velocity(player.pos)
+        player.launch(vel, guide=getattr(self, "target", None))
         return True
+
+    def launch_direction(self, normal: Vector2) -> Vector2:
+        return normal
+
+
+class Launcher(Geyser):
+    """Lanzadera: géiser de impulso dirigido hacia otro planeta.
+
+    Apunta al centro del destino desde su posición actual; si el planeta gira
+    y el destino queda por debajo del horizonte, dispara en vertical.
+    """
+
+    RADIUS = 9.0
+    GUIDE_RATE = 0.9    # rad/s máximos de corrección de rumbo en vuelo (como una "estrella lanzadora")
+
+    def __init__(self, planet, target, power: float):
+        ang = math.atan2(target.center.y - planet.center.y, target.center.x - planet.center.x)
+        super().__init__(planet, ang - planet.spin_angle, power)
+        self.target = target
+
+    ARM_TIME = 0.35     # el jugador debe estar este tiempo en el suelo: aterrizar encima no relanza
+
+    def try_trigger(self, player) -> bool:
+        if player.ground_time < self.ARM_TIME:
+            return False
+        return super().try_trigger(player)
+
+    def launch_direction(self, normal: Vector2) -> Vector2:
+        d = self.target.center - self.base()
+        if d.length_squared() < 1e-6:
+            return normal
+        d = d.normalize()
+        return d if d.dot(normal) > 0.25 else normal
 
 
 class Shard:

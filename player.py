@@ -10,6 +10,11 @@ Dos estados:
     planeta.
 La orientación (vector "arriba") se suaviza siempre hacia la normal de la
 superficie o hacia el opuesto de la gravedad, sin saltos bruscos.
+
+En los planetas grandes además hay agua (nadar: gravedad reducida, arrastre e
+impulsos con SALTAR), lava (rebota y quema), hielo (poca fricción) y SHIFT
+para correr. Las lunas se mueven por la simulación orbital, así que todas las
+velocidades relativas usan planet.surface_velocity (traslación + rotación).
 """
 from __future__ import annotations
 
@@ -83,6 +88,13 @@ class Player:
         # estado anterior para interpolar el render
         self.prev_pos = Vector2()
         self.prev_up_angle = self.up_angle
+        # entorno
+        self.in_water = False
+        self.swim_cooldown = 0.0
+        self.medium = None            # planeta cuyo líquido rodea al jugador
+        self.guide = None             # destino de una lanzadera (corrección de rumbo suave)
+        self.guide_src = None
+        self.ground_time = 0.0        # tiempo seguido en el suelo (las lanzaderas esperan un instante)
 
     # ------------------------------------------------------------------
     @property
@@ -114,7 +126,8 @@ class Player:
         self.pos = planet.surface_point(local_angle)
         n = planet.surface_normal(local_angle)
         self.up_angle = vec_angle(n)
-        self.vel = planet.spin_velocity(self.pos)
+        self.vel = planet.surface_velocity(self.pos)
+        self.in_water = False
         self.jumping = False
         self.air_time = 0.0
         self.last_planet = planet
@@ -139,11 +152,14 @@ class Player:
             self.queue_jump()
         self.jump_buffer = max(0.0, self.jump_buffer - dt)
         self.land_lock = max(0.0, self.land_lock - dt)
+        self.swim_cooldown = max(0.0, self.swim_cooldown - dt)
 
         self.gravity = world.field.sample(self.pos)
         if self.planet is not None:
+            self.ground_time += dt
             self._update_ground(dt, inp)
         else:
+            self._update_medium(world)
             self._update_air(dt, inp, world)
 
         self.squash += (1.0 - self.squash) * min(1.0, dt * 10.0)
@@ -157,17 +173,30 @@ class Player:
         p = self.planet
         move = inp.move
         gs = self.ground_speed
+        la = self.local_angle
+        level, liquid = p.liquid_at(la)
+        submerged = liquid != 0 and p.height_at(la) < level
+        if submerged and liquid == 2:
+            self._lava_bounce(p, la)
+            return
+        self.in_water = submerged
+        fric = p.friction_at(la)
+        decel_k = S.ICE_DECEL_FACTOR + (1.0 - S.ICE_DECEL_FACTOR) * fric
+        accel_k = S.ICE_ACCEL_FACTOR + (1.0 - S.ICE_ACCEL_FACTOR) * fric
+        top = S.WALK_SPEED_SPRINT if getattr(inp, "sprint", False) else S.WALK_SPEED
+        if submerged:
+            top *= S.WATER_WALK_FACTOR
         if move != 0:
-            target = move * S.WALK_SPEED
+            target = move * top
             same_dir = gs == 0 or (gs > 0) == (move > 0)
-            if same_dir and abs(gs) > S.WALK_SPEED:
-                rate = S.WALK_DECEL * 0.35   # conserva el impulso de un aterrizaje rápido
+            if same_dir and abs(gs) > top:
+                rate = S.WALK_DECEL * 0.35 * decel_k   # conserva el impulso de un aterrizaje rápido
             else:
-                rate = S.WALK_ACCEL if same_dir else S.TURN_DECEL
+                rate = S.WALK_ACCEL * accel_k if same_dir else S.TURN_DECEL * decel_k
             gs = approach(gs, target, rate * dt)
             self.facing = move
         else:
-            gs = approach(gs, 0.0, S.WALK_DECEL * dt)
+            gs = approach(gs, 0.0, S.WALK_DECEL * decel_k * dt)
         self.ground_speed = gs
 
         # Avance angular: la velocidad lineal se reparte según la longitud de arco real.
@@ -175,7 +204,7 @@ class Player:
         self.pos = p.surface_point(self.local_angle)
         n = p.surface_normal(self.local_angle)
         t = perp(n)
-        self.vel = t * gs + p.spin_velocity(self.pos)
+        self.vel = t * gs + p.surface_velocity(self.pos)
         self.up_angle = approach_angle(self.up_angle, vec_angle(n), S.UP_SMOOTH_GROUND, dt)
         self.walk_phase += abs(gs) * dt * 0.11
         if gs == 0:
@@ -188,7 +217,7 @@ class Player:
         p = self.planet
         radial = p.radial(self.local_angle)
         jdir = (n + radial).normalize()
-        self.vel = perp(n) * self.ground_speed + p.spin_velocity(self.pos) + jdir * S.JUMP_SPEED
+        self.vel = perp(n) * self.ground_speed + p.surface_velocity(self.pos) + jdir * S.JUMP_SPEED
         self.pos += jdir * 0.5
         self.planet = None
         self.jumping = True
@@ -198,8 +227,10 @@ class Player:
         self.squash = 1.3
         self.events.append(("jump", p))
 
-    def launch(self, velocity: Vector2) -> None:
-        """Impulso externo (géiseres)."""
+    def launch(self, velocity: Vector2, guide=None) -> None:
+        """Impulso externo (géiseres y lanzaderas; estas guían el vuelo hacia su destino)."""
+        self.guide = guide
+        self.guide_src = self.planet
         if self.planet is not None:
             n = self.planet.surface_normal(self.local_angle)
             self.pos += n * 1.0
@@ -211,6 +242,38 @@ class Player:
         self.squash = 1.4
         self.events.append(("launch", None))
 
+    def _lava_bounce(self, p, la: float) -> None:
+        """Tocar lava: rebote hacia arriba y evento de quemadura."""
+        n = p.radial(la)
+        level, _ = p.liquid_at(la)
+        self.pos = p.center + n * (max(level, p.height_at(la)) + 1.5)
+        self.vel = n * S.LAVA_BOUNCE + p.surface_velocity(self.pos)
+        self.planet = None
+        self.jumping = False
+        self.in_water = False
+        self.land_lock = S.LAND_LOCK * 3
+        self.air_time = 0.0
+        self.squash = 1.45
+        self.events.append(("lava", p))
+
+    def _update_medium(self, world) -> None:
+        """Detecta si el jugador (en el aire) está dentro de agua o lava."""
+        p = self.gravity.dominant or self.last_planet
+        self.in_water = False
+        self.medium = None
+        if p is None or p.large is None or not p.large.sea_kind:
+            return
+        rel = self.pos - p.center
+        la = math.atan2(rel.y, rel.x) - p.spin_angle
+        level, liquid = p.liquid_at(la)
+        if liquid == 0 or rel.length_squared() >= level * level:
+            return
+        if liquid == 2:
+            self._lava_bounce(p, la)
+            return
+        self.in_water = True
+        self.medium = p
+
     # ------------------------------------------------------------------
     def _update_air(self, dt: float, inp: InputState, world) -> None:
         self.air_time += dt
@@ -219,15 +282,29 @@ class Player:
         gmag = gvec.length()
         down = gvec / gmag if gmag > 1e-3 else -self.up
 
-        v_up = -self.vel.dot(down)
-        mult = 1.0
-        if v_up > 0:
-            if self.jumping and not inp.jump_held:
-                mult = S.JUMP_CUT_GRAVITY
-        else:
+        if self.in_water:
+            # Nadar: gravedad reducida, arrastre respecto al agua y brazadas con SALTAR.
+            p = self.medium
+            flow = p.surface_velocity(self.pos)
+            self.vel += gvec * (S.WATER_GRAVITY * dt)
+            self.vel = flow + (self.vel - flow) * math.exp(-S.WATER_DRAG * dt)
+            if self.jump_buffer > 0.0 and self.swim_cooldown <= 0.0:
+                self.vel += -down * S.SWIM_IMPULSE
+                self.swim_cooldown = S.SWIM_COOLDOWN
+                self.jump_buffer = 0.0
+                self.land_lock = S.LAND_LOCK
+                self.events.append(("swim", p))
             self.jumping = False
-            mult = S.FALL_GRAVITY
-        self.vel += gvec * (mult * dt)
+        else:
+            v_up = -self.vel.dot(down)
+            mult = 1.0
+            if v_up > 0:
+                if self.jumping and not inp.jump_held:
+                    mult = S.JUMP_CUT_GRAVITY
+            else:
+                self.jumping = False
+                mult = S.FALL_GRAVITY
+            self.vel += gvec * (mult * dt)
 
         # Control aéreo relativo a la orientación del personaje.
         move = inp.move
@@ -237,6 +314,9 @@ class Player:
             if vr * move < S.AIR_MAX_TANGENT:
                 self.vel += right * (move * S.AIR_ACCEL * dt)
             self.facing = move
+
+        if self.guide is not None:
+            self._steer(dt)
 
         sp = self.vel.length()
         if sp > S.MAX_SPEED:
@@ -257,6 +337,29 @@ class Player:
             if self._collide(world):
                 return
 
+    def _steer(self, dt: float) -> None:
+        """Vuelo de lanzadera: gira la velocidad hacia el destino hasta entrar en su campo."""
+        tgt = self.guide
+        src = self.guide_src
+        if src is not None and (self.pos - src.center).length_squared() < src.influence_radius ** 2:
+            return          # aún dentro del campo del planeta de salida
+        to = tgt.center - self.pos
+        dist = to.length()
+        if dist < tgt.core_radius or self.air_time > 20.0:
+            self.guide = None
+            return
+        rel = self.vel - tgt.velocity
+        sp = rel.length()
+        if sp < 1e-3:
+            return
+        want = math.atan2(to.y, to.x)
+        cur = math.atan2(rel.y, rel.x)
+        d = wrap_angle(want - cur)
+        rate = 0.9 * dt
+        cur += max(-rate, min(rate, d))
+        rel = Vector2(math.cos(cur), math.sin(cur)) * max(sp, 260.0)
+        self.vel = rel + tgt.velocity
+
     def _collide(self, world) -> bool:
         """Devuelve True si el jugador ha aterrizado."""
         for p in world.planets:
@@ -268,8 +371,14 @@ class Player:
             h = p.height_at(la)
             if d2 >= h * h:
                 continue
+            if p.kind == "gas":
+                # Los gigantes gaseosos no tienen suelo: el jugador se hunde.
+                self.events.append(("gas", p))
+                self.pos = p.surface_point(la, 2.0)
+                self.vel = p.surface_velocity(self.pos) + p.radial(la) * 60.0
+                return True
             n = p.surface_normal(la)
-            rel_vel = self.vel - p.spin_velocity(self.pos)
+            rel_vel = self.vel - p.surface_velocity(self.pos)
             vn = rel_vel.dot(n)
             if self.land_lock <= 0.0 and vn <= 0.0:
                 self._land(p, la, rel_vel, n, -vn)
@@ -286,7 +395,7 @@ class Player:
                 target = p.surface_point(la, 0.1)
                 self.pos += target - head
                 radial = p.radial(la)
-                vr = (self.vel - p.spin_velocity(head)).dot(radial)
+                vr = (self.vel - p.surface_velocity(head)).dot(radial)
                 if vr < 0:
                     self.vel -= radial * vr
         return False
@@ -297,9 +406,11 @@ class Player:
         cap = S.WALK_SPEED * S.LANDING_SPEED_KEEP
         self.ground_speed = max(-cap, min(cap, gs))
         self.planet = p
+        self.ground_time = 0.0
+        self.guide = None
         self.local_angle = la % math.tau
         self.pos = p.surface_point(la)
-        self.vel = t * self.ground_speed + p.spin_velocity(self.pos)
+        self.vel = t * self.ground_speed + p.surface_velocity(self.pos)
         self.jumping = False
         self.squash = max(0.62, 1.0 - impact / 900.0)
         first_visit = p is not self.last_planet

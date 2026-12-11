@@ -193,3 +193,51 @@ _add(Biome(
         "coral": hexramp("5a2a40", "a04a68", "e07c96", "ffc4d0"),
     },
 ))
+
+_add(Biome(
+    key="gas",
+    subtitle="GIGANTE GASEOSO",
+    core=hexramp("1a1024", "3a2238", "6a3a44", "9a5a4e", "c48a66", "e8bc8c"),
+    crust=hexramp("221a2a", "4a3a48", "7e6a6a", "b49e88", "dcc8a8", "f8ecd0"),
+    detail=hexramp("0c2030", "164058", "246a80", "3a98a4", "68c4c0", "b4ecdc"),
+    atmosphere=(240, 200, 170),
+    style="gas",
+))
+
+_add(Biome(
+    key="asteroid",
+    subtitle="ASTEROIDE",
+    core=hexramp("141016", "28222a", "40383e", "5a5054", "786c6c", "9a8c88"),
+    crust=hexramp("1a1618", "302a2c", "4a4244", "665c5c", "887c78", "aca09a"),
+    detail=hexramp("1c1410", "3a2818", "5e4022", "86602e", "b08a44", "d8b866"),
+    atmosphere=(150, 140, 150),
+    style="moon",
+    crust_thickness=2.0,
+    roughness=3.2,
+    mountains=2,
+    mountain_height=0.3,
+    mountain_width=0.7,
+    decor=[("rock", 1.5)],
+    decor_colors={"rock": hexramp("1a1618", "3a3436", "5e5656", "8e8480")},
+))
+
+_add(Biome(
+    key="frost",
+    subtitle="LUNA DE ESCARCHA",
+    core=hexramp("10182a", "1e2c48", "2e4468", "466488", "6a8aaa", "94b4cc"),
+    crust=hexramp("26304a", "4a5a78", "7488a8", "a4b8d0", "d0e0ee", "f4fbff"),
+    detail=hexramp("142a3a", "1e4a5e", "2a7086", "4c9cb0", "86ccd6", "d0f6f8"),
+    atmosphere=(200, 230, 255),
+    style="ice",
+    crust_thickness=4.0,
+    roughness=1.0,
+    mountains=2,
+    mountain_height=0.12,
+    mountain_width=0.4,
+    decor=[("crystal", 1.2), ("rock", 0.6)],
+    decor_colors={
+        "crystal": hexramp("2a5a8a", "5aa0d0", "a8e0f4", "f4ffff"),
+        "rock": hexramp("1e2c48", "466488", "7a9abc", "c0d8ec"),
+    },
+    emissive_roles=("crystal",),
+))
