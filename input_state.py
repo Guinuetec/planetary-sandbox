@@ -10,6 +10,7 @@ class InputState:
     right: bool = False
     jump_held: bool = False
     jump_pressed: bool = False   # flanco de bajada: solo un frame
+    sprint: bool = False         # SHIFT: correr
 
     @property
     def move(self) -> int:

@@ -12,27 +12,41 @@ from hud import HUD
 from input_state import InputState
 from player import Player
 from renderer import Renderer
+from rocks import Predictor
 from world import World
 
 LEFT_KEYS = (pygame.K_a, pygame.K_LEFT)
 RIGHT_KEYS = (pygame.K_d, pygame.K_RIGHT)
+SPRINT_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT)
+AIM_UP_KEYS = (pygame.K_w, pygame.K_UP)
+AIM_DOWN_KEYS = (pygame.K_s, pygame.K_DOWN)
+AIM_RATE = 1.8                      # rad/s al ajustar la puntería con W/S
+MAP_ZOOM = 0.075                    # zoom de la vista de mapa (M)
+
+ROCK_EVENT_TEXT = {
+    "orbit": ("ROCA EN ÓRBITA DE {}", (140, 220, 255)),
+    "capture": ("¡CAPTURA GRAVITATORIA! {}", (255, 214, 110)),
+    "escape": ("ROCA PERDIDA EN EL ESPACIO", (200, 170, 255)),
+    "melt": ("ROCA FUNDIDA EN LA LAVA", (255, 130, 70)),
+    "sink": ("ROCA HUNDIDA EN {}", (230, 200, 170)),
+}
 
 
 class Game:
-    def __init__(self, scale: int = S.SCALE):
+    def __init__(self, scale: int = S.SCALE, world: World | None = None):
         pygame.init()
         pygame.display.set_caption(S.TITLE)
         self.scale = scale
         self.window = pygame.display.set_mode((S.CANVAS_W * scale, S.CANVAS_H * scale))
         self.canvas = pygame.Surface((S.CANVAS_W, S.CANVAS_H))
         self.clock = pygame.time.Clock()
+        self.hud = HUD()
 
-        self.world = World()
+        self.world = world or World(progress=lambda name, i, n: self._loading(f"GENERANDO {name}", i, n * 2))
         self.player = Player()
         self.camera = Camera(S.CANVAS_W, S.CANVAS_H)
         self.renderer = Renderer(self.canvas)
-        self.renderer.prepare(self.world)
-        self.hud = HUD()
+        self.renderer.prepare(self.world, progress=lambda name, i, n: self._loading(f"PINTANDO {name}", n + i, n * 2))
 
         self.held: set[int] = set()
         self.jump_pressed = False
@@ -42,10 +56,42 @@ class Game:
         self.fps = 0.0
         self.step_dt = 1.0 / S.PHYSICS_HZ
 
+        # Lanzamiento de rocas
+        self.charging = False
+        self.charge = 0.0
+        self.aim_mouse = True
+        self.aim_elev = 0.6               # puntería con teclado: elevación sobre la horizontal
+        self.mouse = Vector2(S.CANVAS_W / 2, S.CANVAS_H / 2)
+        self.predictor = Predictor()
+        self.prediction = None
+        self.predict_timer = 0.0
+        self.player_path = None
+        self.path_timer = 0.0
+        self.map_view = False
+        self.saved_zoom = S.ZOOM_DEFAULT
+        self.last_rock_status = ""
+        self.region = ""
+        self.safe_spot = None             # (planeta, ángulo local) seco para reaparecer
+
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
-        self.hud.announce("PLANETARY SANDBOX", "EXPLORA · SALTA ENTRE PLANETAS · REÚNE FRAGMENTOS")
+        self.hud.announce("PLANETARY SANDBOX", "EXPLORA LOS CINCO MUNDOS · LANZA ROCAS EN ÓRBITA")
+
+    def _loading(self, text: str, i: int, n: int) -> None:
+        """Pantalla de carga mientras se generan y pintan los mundos."""
+        pygame.event.pump()
+        c = self.canvas
+        c.fill(S.SPACE_COLOR)
+        f = self.hud.font
+        W, H = c.get_size()
+        f.draw(c, "PLANETARY SANDBOX", (W // 2, H // 2 - 40), (226, 222, 236), 2, (8, 6, 16), "center")
+        f.draw(c, text, (W // 2, H // 2), (128, 122, 156), 1, (8, 6, 16), "center")
+        w = 220
+        pygame.draw.rect(c, (70, 64, 96), (W // 2 - w // 2, H // 2 + 14, w, 5), 1)
+        pygame.draw.rect(c, (255, 196, 80), (W // 2 - w // 2 + 1, H // 2 + 15, int((w - 2) * (i + 1) / max(1, n)), 3))
+        pygame.transform.scale(c, self.window.get_size(), self.window)
+        pygame.display.flip()
 
     # ------------------------------------------------------------------
     # Entrada
@@ -57,6 +103,7 @@ class Game:
             self.held.add(e.key)
             if e.key == pygame.K_ESCAPE:
                 self.paused = not self.paused
+                self.charging = False
             elif self.paused and e.key == pygame.K_q:
                 self.running = False
             elif e.key == pygame.K_r:
@@ -70,8 +117,16 @@ class Game:
                 pass
             elif e.key == pygame.K_SPACE:
                 self.jump_pressed = True
+            elif e.key == pygame.K_f:
+                self.start_charge(mouse=False)
             elif e.key == pygame.K_g:
                 self.renderer.show_fields = not self.renderer.show_fields
+            elif e.key == pygame.K_o:
+                self.renderer.show_orbits = not self.renderer.show_orbits
+                self.hud.toast("VISTA ORBITAL " + ("ACTIVADA" if self.renderer.show_orbits else "DESACTIVADA"),
+                               (140, 220, 255))
+            elif e.key == pygame.K_m:
+                self.toggle_map()
             elif e.key == pygame.K_h:
                 self.hud.show_help = not self.hud.show_help
             elif e.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
@@ -82,22 +137,32 @@ class Game:
                 self.camera.reset_view()
         elif e.type == pygame.KEYUP:
             self.held.discard(e.key)
+            if e.key == pygame.K_f and self.charging and not self.aim_mouse:
+                self.release_throw()
         elif e.type == pygame.MOUSEWHEEL:
             self.camera.zoom_by(e.y)
         elif e.type == pygame.MOUSEBUTTONDOWN:
-            if e.button in (1, 3):
+            self.mouse = Vector2(e.pos) / self.scale
+            if e.button == 1 and not self.paused:
+                self.start_charge(mouse=True)
+            elif e.button == 3:
                 self.camera.dragging = True
             elif e.button == 2:
                 self.camera.reset_view()
         elif e.type == pygame.MOUSEBUTTONUP:
-            if e.button in (1, 3):
+            self.mouse = Vector2(e.pos) / self.scale
+            if e.button == 1 and self.charging and self.aim_mouse:
+                self.release_throw()
+            elif e.button == 3:
                 self.camera.dragging = False
         elif e.type == pygame.MOUSEMOTION:
+            self.mouse = Vector2(e.pos) / self.scale
             if self.camera.dragging:
                 self.camera.drag(Vector2(e.rel) / self.scale)
         elif e.type in (pygame.WINDOWFOCUSLOST,):
             self.held.clear()
             self.camera.dragging = False
+            self.charging = False
 
     def build_input(self) -> InputState:
         inp = InputState(
@@ -105,89 +170,305 @@ class Game:
             right=any(k in self.held for k in RIGHT_KEYS),
             jump_held=pygame.K_SPACE in self.held,
             jump_pressed=self.jump_pressed,
+            sprint=any(k in self.held for k in SPRINT_KEYS),
         )
         self.jump_pressed = False
         return inp
+
+    def toggle_map(self) -> None:
+        self.map_view = not self.map_view
+        if self.map_view:
+            self.saved_zoom = self.camera.base_zoom
+            self.camera.base_zoom = MAP_ZOOM
+        else:
+            self.camera.base_zoom = self.saved_zoom
+        self.hud.toast("VISTA DE MAPA" if self.map_view else "VISTA CERCANA", (180, 200, 255))
+
+    # ------------------------------------------------------------------
+    # Lanzamiento de rocas
+    # ------------------------------------------------------------------
+    def start_charge(self, mouse: bool) -> None:
+        self.charging = True
+        self.charge = 0.0
+        self.aim_mouse = mouse
+        self.predict_timer = 0.0
+
+    def hand_position(self) -> Vector2:
+        p = self.player
+        return p.pos + p.up * (S.PLAYER_HEIGHT * 0.62) + p.right * (p.facing * 2.5)
+
+    def aim_direction(self) -> Vector2:
+        p = self.player
+        if self.aim_mouse:
+            hand = self.camera.world_to_screen(self.hand_position())
+            d = self.camera.screen_vec_to_world(self.mouse - hand)
+            if d.length_squared() > 1e-6:
+                d = d.normalize()
+                side = d.dot(p.right)
+                if abs(side) > 0.05:
+                    p.facing = 1 if side > 0 else -1
+                return d
+        e = self.aim_elev
+        return p.right * (p.facing * math.cos(e)) + p.up * math.sin(e)
+
+    def throw_speed(self) -> float:
+        k = min(1.0, self.charge / S.THROW_CHARGE_TIME)
+        return S.THROW_MIN_SPEED + (S.THROW_MAX_SPEED - S.THROW_MIN_SPEED) * k
+
+    def throw_state(self) -> tuple[Vector2, Vector2]:
+        """Origen y velocidad inicial de la roca: velocidad del jugador + fuerza del lanzamiento."""
+        d = self.aim_direction()
+        origin = self.hand_position() + d * 3.0
+        planet = self.player.planet
+        if planet is not None and planet.contains(origin):
+            origin = planet.surface_point(planet.local_angle_of(origin), 2.0)
+        return origin, self.player.vel + d * self.throw_speed()
+
+    def release_throw(self) -> int:
+        self.charging = False
+        origin, vel = self.throw_state()
+        k = self.world.throw_rock(origin, vel)
+        self.prediction = None
+        self.player.squash = 0.86
+        self.world.particles.burst(origin, (vel - self.player.vel).normalize(), 5, 40, (200, 190, 170),
+                                   spread=0.5, life=0.25)
+        return k
 
     # ------------------------------------------------------------------
     # Simulación
     # ------------------------------------------------------------------
     def respawn(self) -> None:
-        planet = self.player.last_planet or self.world.spawn_planet
-        dom_angle = -math.pi / 2 - planet.spin_angle
-        self.player.spawn_on(planet, dom_angle)
+        if self.safe_spot is not None:
+            planet, ang = self.safe_spot
+        else:
+            planet = self.player.last_planet or self.world.spawn_planet
+            ang = self.world.dry_angle_near(planet, -math.pi / 2 - planet.spin_angle)
+        self.player.spawn_on(planet, ang)
+        self.charging = False
         self.hud.toast("DE VUELTA EN " + planet.name, (180, 200, 255))
 
     def step(self, dt: float, inp: InputState) -> None:
-        self.world.update(dt)
-        self.player.update(dt, inp, self.world)
+        w = self.world
+        w.update(dt)
+        self.player.update(dt, inp, w)
         p = self.player
-        for g in self.world.geysers:
+        for g in w.geysers:
             if g.try_trigger(p):
-                self.world.particles.burst(g.base(), g.normal(), 26, 180, g.planet.biome.atmosphere,
-                                           spread=0.35, life=0.7, fade_color=(30, 30, 50))
-                self.hud.toast("¡GÉISER!", g.planet.biome.atmosphere)
+                w.particles.burst(g.base(), g.normal(), 26, 180, g.planet.biome.atmosphere,
+                                  spread=0.35, life=0.7, fade_color=(30, 30, 50))
+                if hasattr(g, "target"):
+                    self.hud.toast("LANZADERA HACIA " + g.target.name, (255, 214, 110))
+                else:
+                    self.hud.toast("¡GÉISER!", g.planet.biome.atmosphere)
         center = p.body_center
-        for s in self.world.shards:
-            if not s.collected and (s.position(self.world.time) - center).length() < s.PICK_RADIUS:
+        for s in w.shards:
+            if not s.collected and (s.position(w.time) - center).length() < s.PICK_RADIUS:
                 s.collected = True
-                self.world.particles.burst(s.position(self.world.time), p.up, 18, 90, (255, 214, 110),
-                                           spread=math.pi, life=0.6, fade_color=(120, 60, 20))
-                got, total = self.world.shards_collected, self.world.shards_total
+                w.particles.burst(s.position(w.time), p.up, 18, 90, (255, 214, 110),
+                                  spread=math.pi, life=0.6, fade_color=(120, 60, 20))
+                got, total = w.shards_collected, w.shards_total
                 self.hud.toast(f"FRAGMENTO ESTELAR {got}/{total}")
                 if got == total:
                     self.hud.announce("¡SISTEMA COMPLETADO!", "HAS REUNIDO TODOS LOS FRAGMENTOS")
+        self._explore(p)
         self._handle_player_events()
+        self._handle_world_events()
+
+        if self.charging:
+            self.charge += dt
+            if not self.aim_mouse:
+                up = any(k in self.held for k in AIM_UP_KEYS)
+                down = any(k in self.held for k in AIM_DOWN_KEYS)
+                self.aim_elev = max(-1.2, min(math.pi - 0.2, self.aim_elev + (up - down) * AIM_RATE * dt))
 
         if not p.grounded:
-            near = min(pl.surface_distance(p.pos) for pl in self.world.planets)
-            if near > S.RESPAWN_DISTANCE or p.air_time > S.RESPAWN_AIR_TIME:
+            near = min(pl.surface_distance(p.pos) for pl in w.planets)
+            if near > S.RESPAWN_DISTANCE_FAR or p.air_time > S.RESPAWN_AIR_TIME:
                 self.respawn()
+
+    def _explore(self, p) -> None:
+        """Recursos, hitos y regiones de los mundos grandes."""
+        planet = p.planet or p.gravity.dominant
+        if planet is None or planet.large is None:
+            if p.planet is not None:
+                self.region = p.planet.biome.subtitle
+            return
+        la = planet.local_angle_of(p.pos)
+        if p.planet is not None:
+            reg = planet.region_name_at(p.local_angle)
+            if reg != self.region:
+                self.region = reg
+            if not p.in_water:
+                self.safe_spot = (planet, p.local_angle)
+        alt = (p.pos - planet.center).length() - planet.height_at(la)
+        r_surf = planet.height_at(la)
+        for res in planet.large.resources:
+            if res.collected:
+                continue
+            da = abs((res.angle - la + math.pi) % math.tau - math.pi) * r_surf
+            if da < S.RESOURCE_PICK_RADIUS and alt < 16:
+                res.collected = True
+                name = planet.large.recipe.resource[0]
+                inv = self.world.inventory
+                inv[name] = inv.get(name, 0) + 1
+                pos = planet.surface_point(res.angle, 3)
+                ramp = planet.large.recipe.resource[1]
+                self.world.particles.burst(pos, planet.radial(res.angle), 12, 70, ramp[3],
+                                           spread=1.2, life=0.5, fade_color=ramp[0])
+                self.hud.toast(f"+1 {name}  ({inv[name]})", ramp[3])
+        for lm in planet.large.landmarks:
+            if lm.discovered:
+                continue
+            da = abs((lm.angle - la + math.pi) % math.tau - math.pi) * r_surf
+            if da < S.DISCOVERY_RADIUS and alt < 200:
+                lm.discovered = True
+                self.world.discovered.add(lm.name)
+                n, tot = len(self.world.discovered), self.world.landmarks_total
+                self.hud.announce(lm.name, f"HITO DESCUBIERTO EN {planet.name} · {n}/{tot}")
 
     def _handle_player_events(self) -> None:
         p = self.player
+        w = self.world
         for ev in p.pop_events():
             kind = ev[0]
             if kind == "land":
                 planet, impact, first = ev[1], ev[2], ev[3]
                 n = planet.surface_normal(p.local_angle)
+                ramp = planet.surface_ramp_at(p.local_angle)
                 count = int(min(20, 4 + impact / 30))
                 g = (planet.center - p.pos).normalize() * 120
-                self.world.particles.burst(p.pos, n, count, 40 + impact * 0.15, planet.biome.crust[4],
-                                           spread=1.3, life=0.45, gravity=g, fade_color=planet.biome.crust[1])
-                if first:
+                w.particles.burst(p.pos, n, count, 40 + impact * 0.15, ramp[min(4, len(ramp) - 1)],
+                                  spread=1.3, life=0.45, gravity=g, fade_color=ramp[1])
+                if planet.name not in w.visited:
+                    w.visited.add(planet.name)
+                    self.hud.announce(planet.name, planet.biome.subtitle)
+                elif first:
                     self.hud.announce(planet.name, planet.biome.subtitle)
             elif kind == "jump":
                 planet = ev[1]
-                n = p.up
-                self.world.particles.burst(p.pos, n, 6, 35, planet.biome.crust[3], spread=1.4,
-                                           life=0.3, fade_color=planet.biome.crust[1])
+                ramp = planet.surface_ramp_at(p.local_angle)
+                w.particles.burst(p.pos, p.up, 6, 35, ramp[3], spread=1.4, life=0.3, fade_color=ramp[1])
             elif kind == "spawn":
                 planet = ev[1]
+                w.visited.add(planet.name)
                 self.hud.announce(planet.name, planet.biome.subtitle)
+            elif kind == "lava":
+                w.particles.burst(p.pos, p.up, 22, 120, (255, 170, 60), spread=0.9, life=0.6,
+                                  fade_color=(90, 20, 10))
+                self.hud.toast("¡QUEMA! LA LAVA TE EXPULSA", (255, 130, 70))
+            elif kind == "swim":
+                w.particles.burst(p.pos, -p.up, 4, 30, (190, 230, 255), spread=1.0, life=0.4)
+            elif kind == "gas":
+                self.hud.toast(f"{ev[1].name} NO TIENE SUPERFICIE", (240, 200, 170))
+                self.respawn()
+
+    def _handle_world_events(self) -> None:
+        w = self.world
+        rocks = w.rocks
+        for kind, pos, j, val in rocks.events:
+            pv = Vector2(float(pos[0]), float(pos[1]))
+            body = w.planets[j] if j is not None and j >= 0 else None
+            if kind == "shatter":
+                n = (pv - body.center).normalize() if body else Vector2(0, -1)
+                w.particles.burst(pv, n, 14, 40 + val * 0.3, (196, 186, 170), spread=1.4, life=0.55,
+                                  fade_color=(70, 64, 60), gravity=-n * 140)
+            elif kind == "land":
+                n = (pv - body.center).normalize() if body else Vector2(0, -1)
+                w.particles.burst(pv, n, 4, 30, (170, 160, 150), spread=1.2, life=0.3)
+            elif kind == "splash":
+                n = (pv - body.center).normalize()
+                w.particles.burst(pv, n, 10, 70, (170, 220, 255), spread=0.8, life=0.45, gravity=-n * 160)
+            elif kind == "melt":
+                n = (pv - body.center).normalize()
+                w.particles.burst(pv, n, 12, 80, (255, 170, 60), spread=0.8, life=0.6, fade_color=(90, 20, 10))
+            if kind in ROCK_EVENT_TEXT:
+                text, col = ROCK_EVENT_TEXT[kind]
+                self.hud.toast(text.format(body.name if body else ""), col)
+        rocks.events.clear()
+        for a, b, speed, pt in w.orbits.collision_events:
+            pa, pb = w.planets[a], w.planets[b]
+            pv = Vector2(float(pt[0]), float(pt[1]))
+            w.particles.burst(pv, (pv - pb.center).normalize(), 30, 60 + speed * 0.3, (230, 210, 180),
+                              spread=math.pi, life=1.0, fade_color=(60, 50, 50))
+            if speed > 20:
+                self.hud.toast(f"¡IMPACTO {pa.name} · {pb.name}!", (255, 160, 120))
+        w.orbits.collision_events.clear()
+        k = rocks.last
+        if k is not None and 0 <= k < rocks.capacity and rocks.state[k] != 0:
+            self.last_rock_status = rocks.status[k]
+
+    # ------------------------------------------------------------------
+    def update_predictions(self, real_dt: float) -> None:
+        w = self.world
+        if self.charging:
+            self.predict_timer -= real_dt
+            if self.predict_timer <= 0.0 or self.prediction is None:
+                origin, vel = self.throw_state()
+                self.prediction = self.predictor.predict((origin.x, origin.y), (vel.x, vel.y), w.orbits, w.planets)
+                self.predict_timer = S.PREDICT_REFRESH
+        else:
+            self.prediction = None
+        if self.renderer.show_orbits and not self.player.grounded:
+            self.path_timer -= real_dt
+            if self.path_timer <= 0.0 or self.player_path is None:
+                self.player_path = self.predict_player_path()
+                self.path_timer = 0.1
+        else:
+            self.player_path = None
+
+    def predict_player_path(self, steps: int = 150, dt: float = 1 / 30) -> list:
+        """Trayectoria balística aproximada del jugador con su gravedad de juego."""
+        w = self.world
+        pos = Vector2(self.player.pos)
+        vel = Vector2(self.player.vel)
+        pts = [Vector2(pos)]
+        for _ in range(steps):
+            g = w.field.sample(pos).vector
+            mag = g.length()
+            mult = S.FALL_GRAVITY if mag > 1e-3 and vel.dot(g / mag) > 0 else 1.0
+            vel += g * (mult * dt)
+            pos += vel * dt
+            pts.append(Vector2(pos))
+            if any(pl.contains(pos) for pl in w.planets
+                   if (pos - pl.center).length_squared() < (pl.max_radius + 2) ** 2):
+                break
+        return pts
 
     # ------------------------------------------------------------------
     def hud_info(self) -> dict:
         p = self.player
         g = p.gravity
+        w = self.world
         if p.grounded:
             planet = p.planet
-            state = "ground"
+            state = "water" if p.in_water else "ground"
         else:
             planet = g.dominant
-            state = g.state
+            state = "water" if p.in_water else g.state
+        rocks = w.rocks
         return {
             "planet": planet.name if planet else "ESPACIO",
             "subtitle": planet.biome.subtitle if planet else "",
+            "region": self.region if planet is not None and planet.large is not None and p.grounded else "",
             "state": state,
             "gravity": g.magnitude,
             "gravity_screen": self.camera.world_vec_to_screen(g.vector),
             "speed": p.speed(),
             "fps": self.fps,
-            "shards": self.world.shards_collected,
-            "shards_total": self.world.shards_total,
+            "shards": w.shards_collected,
+            "shards_total": w.shards_total,
             "cam_rotate": self.camera.rotate_with_player,
             "zoom": self.camera.zoom,
+            "inventory": w.inventory,
+            "discovered": len(w.discovered),
+            "landmarks_total": w.landmarks_total,
+            "visited": len(w.visited),
+            "rocks": rocks.count(),
+            "rocks_max": rocks.capacity,
+            "rock_status": self.last_rock_status,
+            "orbits": self.renderer.show_orbits,
+            "charge": min(1.0, self.charge / S.THROW_CHARGE_TIME) if self.charging else None,
+            "throw_speed": self.throw_speed() if self.charging else 0.0,
         }
 
     def frame(self, real_dt: float) -> None:
@@ -201,13 +482,19 @@ class Game:
             alpha = self.accumulator / self.step_dt
             pos, ang = self.player.render_state(alpha)
             self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
+            self.update_predictions(real_dt)
             self.hud.update(real_dt)
         else:
             alpha = 1.0
         self.render(alpha)
 
     def render(self, alpha: float) -> None:
-        self.renderer.draw(self.world, self.player, self.camera, alpha)
+        aim = None
+        if self.charging:
+            origin, vel = self.throw_state()
+            aim = {"origin": origin, "dir": self.aim_direction(), "charge": min(1.0, self.charge / S.THROW_CHARGE_TIME),
+                   "prediction": self.prediction}
+        self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path)
         self.hud.draw(self.canvas, self.hud_info())
         if self.paused:
             self.hud.draw_pause(self.canvas)

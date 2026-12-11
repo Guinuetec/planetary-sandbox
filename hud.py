@@ -18,9 +18,11 @@ STATE_LABEL = {
     "stable": ("CAMPO ESTABLE", (120, 200, 255)),
     "transition": ("TRANSICIÓN", (255, 196, 80)),
     "drift": ("INGRAVIDEZ", (255, 110, 120)),
+    "water": ("BAJO EL AGUA", (120, 190, 255)),
 }
 
-CONTROLS = "A/D CAMINAR · ESPACIO SALTAR · RUEDA ZOOM · ARRASTRAR RATÓN: MIRAR · C CÁMARA · G CAMPOS · H AYUDA · ESC PAUSA"
+CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR/NADAR · CLIC IZQ. MANTENER: LANZAR ROCA · F+W/S",
+            "O ÓRBITAS · M MAPA · RUEDA ZOOM · CLIC DCHO.: MIRAR · C CÁMARA · G CAMPOS · H AYUDA · ESC PAUSA")
 
 
 class HUD:
@@ -57,7 +59,10 @@ class HUD:
         # Bloque superior izquierdo: planeta.
         x, y = 10, 9
         f.draw(c, info["planet"], (x, y), TEXT, 2, SHADOW)
-        f.draw(c, info["subtitle"], (x, y + 21), DIM, 1, SHADOW)
+        sub = info["subtitle"]
+        if info.get("region"):
+            sub = info["region"] + " · " + sub
+        f.draw(c, sub, (x, y + 21), DIM, 1, SHADOW)
         pygame.draw.line(c, FAINT, (x, y + 33), (x + 172, y + 33))
 
         label, col = STATE_LABEL[info["state"]]
@@ -91,6 +96,30 @@ class HUD:
         pygame.draw.polygon(c, ACCENT, pts)
         f.draw(c, "CÁMARA " + ("ROTATIVA" if info["cam_rotate"] else "FIJA"), (W - 10, 33), FAINT, 1, SHADOW, "right")
         f.draw(c, f"ZOOM {info['zoom']:.2f}", (W - 10, 43), FAINT, 1, SHADOW, "right")
+        ry = 57
+        f.draw(c, f"HITOS {info.get('discovered', 0)}/{info.get('landmarks_total', 0)} · MUNDOS {info.get('visited', 0)}",
+               (W - 10, ry), DIM, 1, SHADOW, "right")
+        for name, cnt in sorted(info.get("inventory", {}).items()):
+            ry += 10
+            f.draw(c, f"{name} {cnt}", (W - 10, ry), TEXT, 1, SHADOW, "right")
+        ry += 12
+        f.draw(c, f"ROCAS {info.get('rocks', 0)}/{info.get('rocks_max', 0)}", (W - 10, ry), DIM, 1, SHADOW, "right")
+        if info.get("rock_status"):
+            ry += 10
+            f.draw(c, info["rock_status"], (W - 10, ry), (140, 220, 255), 1, SHADOW, "right")
+        if info.get("orbits"):
+            ry += 10
+            f.draw(c, "VISTA ORBITAL", (W - 10, ry), (140, 220, 255), 1, SHADOW, "right")
+
+        # Medidor de carga del lanzamiento.
+        ch = info.get("charge")
+        if ch is not None:
+            bw = 90
+            bx, by = W // 2 - bw // 2, H - 64
+            pygame.draw.rect(c, FAINT, (bx - 1, by - 1, bw + 2, 6), 1)
+            col_c = (int(140 + 115 * ch), int(220 - 60 * ch), int(255 - 175 * ch))
+            pygame.draw.rect(c, col_c, (bx, by, int(bw * ch), 4))
+            f.draw(c, f"FUERZA {info.get('throw_speed', 0):.0f} U/S", (W // 2, by - 11), TEXT, 1, SHADOW, "center")
 
         # Banner de llegada a un planeta.
         if self.banner_t > 0:
@@ -102,7 +131,7 @@ class HUD:
                 f.draw(c, self.banner_sub, (W // 2, 86), col_s, 1, SHADOW, "center")
 
         # Avisos.
-        ty = H - 40
+        ty = H - 40 if not self.show_help else H - 46
         for text, color, life in reversed(self.toasts):
             k = min(1.0, life / 0.5)
             f.draw(c, text, (W // 2, ty), tuple(int(v * k) for v in color), 1, SHADOW, "center")
@@ -110,7 +139,8 @@ class HUD:
 
         # Controles.
         if self.show_help:
-            f.draw(c, CONTROLS, (W // 2, H - 14), DIM, 1, SHADOW, "center")
+            f.draw(c, CONTROLS[0], (W // 2, H - 24), DIM, 1, SHADOW, "center")
+            f.draw(c, CONTROLS[1], (W // 2, H - 13), DIM, 1, SHADOW, "center")
         else:
             f.draw(c, "H AYUDA", (W - 10, H - 14), FAINT, 1, SHADOW, "right")
 
@@ -125,8 +155,8 @@ class HUD:
         c.blit(self._dither, (0, 0))
         f = self.font
         f.draw(c, "PAUSA", (W // 2, H // 2 - 50), TEXT, 4, SHADOW, "center")
-        lines = [("ESC", "CONTINUAR"), ("R", "VOLVER AL ÚLTIMO PLANETA"),
-                 ("C", "CAMBIAR CÁMARA"), ("Q", "SALIR")]
+        lines = [("ESC", "CONTINUAR"), ("R", "VOLVER AL ÚLTIMO LUGAR SEGURO"),
+                 ("C", "CAMBIAR CÁMARA"), ("O", "VISTA ORBITAL"), ("M", "MAPA DEL SISTEMA"), ("Q", "SALIR")]
         y = H // 2 + 2
         for key, text in lines:
             f.draw(c, key, (W // 2 - 8, y), ACCENT, 1, SHADOW, "right")

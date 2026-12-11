@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pygame
 from pygame.math import Vector2
 
 from background import Background
+from orbital import conic_points, orbital_elements
+from pixelfont import PixelFont
 from planet_render import PlanetRenderer, _L
+from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
 SUIT = [(92, 88, 112), (160, 156, 178), (222, 218, 226), (250, 248, 240)]
@@ -15,6 +19,11 @@ VISOR = [(16, 26, 58), (34, 64, 120), (120, 200, 255)]
 PACK = [(40, 60, 72), (70, 104, 112), (110, 150, 150)]
 SCARF = [(150, 40, 60), (238, 92, 84), (255, 160, 120)]
 SHARD = [(150, 96, 30), (255, 196, 80), (255, 240, 190)]
+ROCK = [(46, 40, 44), (98, 88, 86), (150, 138, 128), (200, 190, 176)]
+ORBIT_MOON = (120, 170, 255)
+ORBIT_ROCK = (140, 230, 200)
+PREDICT = [(255, 214, 110), (255, 150, 80)]
+LAUNCH = [(60, 40, 20), (255, 196, 80), (255, 240, 190)]
 
 
 def _lerp_col(a, b, t):
@@ -28,14 +37,19 @@ class Renderer:
         self.background = Background(w, h)
         self.planets = PlanetRenderer()
         self.show_fields = False
+        self.show_orbits = False
+        self.font = PixelFont()
 
-    def prepare(self, world) -> None:
+    def prepare(self, world, progress=None) -> None:
         """Precalcula las texturas de todos los planetas (evita tirones al explorar)."""
-        for p in world.planets:
+        n = len(world.planets)
+        for i, p in enumerate(world.planets):
+            if progress:
+                progress(p.name, i, n)
             self.planets.visual(p)
 
     # ------------------------------------------------------------------
-    def draw(self, world, player, cam, alpha: float) -> None:
+    def draw(self, world, player, cam, alpha: float, aim=None, player_path=None) -> None:
         c = self.canvas
         t = world.time
         self.background.draw(c, cam, t)
@@ -49,16 +63,245 @@ class Renderer:
             if self.planets.draw_planet(c, p, cam, t):
                 self.planets.draw_decorations(c, p, cam, t)
 
+        if self.show_orbits:
+            self._draw_orbits(world, player, cam, t, player_path)
+
         for g in world.geysers:
-            self._draw_geyser(g, cam, t)
+            if hasattr(g, "target"):
+                self._draw_launcher(g, cam, t)
+            else:
+                self._draw_geyser(g, cam, t)
         for s in world.shards:
             if not s.collected:
                 self._draw_shard(s, cam, t)
+        for p in world.planets:
+            if p.large is not None:
+                self._draw_resources(p, cam, t)
 
+        self._draw_rocks(world.rocks, cam)
         self._draw_particles(world.particles, cam)
         pos, up_angle = player.render_state(alpha)
         self._draw_shadow(player, pos, world, cam)
         self._draw_player(player, pos, up_angle, cam)
+        if aim is not None:
+            self._draw_aim(aim, world, cam, t)
+
+    # ------------------------------------------------------------------
+    # Rocas, puntería y órbitas
+    # ------------------------------------------------------------------
+    def _draw_rocks(self, rocks, cam) -> None:
+        c = self.canvas
+        W, H = c.get_size()
+        z = cam.zoom
+        idx = np.flatnonzero(rocks.state != 0)
+        if idx.size == 0:
+            return
+        ls = cam.world_vec_to_screen(Vector2(_L[0], _L[1]))
+        for k in idx.tolist():
+            s = cam.world_to_screen(Vector2(float(rocks.pos[k, 0]), float(rocks.pos[k, 1])))
+            if not (-6 < s.x < W + 6 and -6 < s.y < H + 6):
+                continue
+            rad = rocks.size[k] * z
+            if rad < 1.2:
+                c.set_at((int(s.x), int(s.y)), ROCK[3])
+                continue
+            rot = float(rocks.rot[k]) + cam.rotation
+            pts = []
+            for i in range(6):
+                a = rot + i * math.tau / 6
+                rr = rad * (1.0 if i % 2 == 0 else 0.78)
+                pts.append((s.x + math.cos(a) * rr, s.y + math.sin(a) * rr))
+            pygame.draw.polygon(c, OUTLINE, _grow(pts, 1.0))
+            pygame.draw.polygon(c, ROCK[1], pts)
+            hl = (s.x + ls.x * rad * 0.35, s.y + ls.y * rad * 0.35)
+            pygame.draw.circle(c, ROCK[3] if rocks.state[k] == FLYING else ROCK[2],
+                               (int(hl[0]), int(hl[1])), max(1, int(rad * 0.4)))
+
+    def _dotted(self, pts, cam, color, step: int = 1, phase: int = 0) -> None:
+        """Dibuja una polilínea del mundo como puntos (None separa segmentos)."""
+        c = self.canvas
+        W, H = c.get_size()
+        prev = None
+        i = 0
+        for q in pts:
+            if q is None:
+                prev = None
+                continue
+            s = cam.world_to_screen(Vector2(q[0], q[1]))
+            if prev is not None and (step == 1 or (i + phase) % step == 0):
+                if (0 <= s.x < W and 0 <= s.y < H) or (0 <= prev.x < W and 0 <= prev.y < H):
+                    if (s - prev).length_squared() < 4e4:
+                        pygame.draw.line(c, color, prev, s, 1)
+            prev = s
+            i += 1
+
+    def _arrow(self, start: Vector2, vec: Vector2, color) -> None:
+        if vec.length_squared() < 1:
+            return
+        end = start + vec
+        pygame.draw.line(self.canvas, color, start, end, 1)
+        d = vec.normalize()
+        side = Vector2(-d.y, d.x)
+        pygame.draw.polygon(self.canvas, color, [end + d * 3, end + side * 2.5, end - side * 2.5])
+
+    def _draw_orbits(self, world, player, cam, t: float, player_path) -> None:
+        c = self.canvas
+        W, H = c.get_size()
+        orb = world.orbits
+        by_name = world.by_name
+        # Esferas de influencia de los cuerpos (dónde domina su gravedad).
+        for j, b in enumerate(world.planets):
+            sc = cam.world_to_screen(b.center)
+            rr = b.soi_inner * cam.zoom
+            if sc.x + rr < 0 or sc.x - rr > W or sc.y + rr < 0 or sc.y - rr > H or rr < 6:
+                continue
+            col = tuple(int(v * 0.35) for v in b.biome.atmosphere)
+            n = max(24, int(math.tau * rr / 9))
+            for i in range(n):
+                a = math.tau * i / n + t * 0.05
+                x, y = sc.x + math.cos(a) * rr, sc.y + math.sin(a) * rr
+                if 0 <= x < W and 0 <= y < H:
+                    c.set_at((int(x), int(y)), col)
+        # Órbitas osculadoras de las lunas respecto a su planeta + vector velocidad.
+        for j, b in enumerate(world.planets):
+            parent = b.spec.parent
+            if not parent or parent not in by_name:
+                continue
+            pj = by_name[parent].index
+            rel_p = orb.pos[j] - orb.pos[pj]
+            rel_v = orb.vel[j] - orb.vel[pj]
+            el = orbital_elements(rel_p, rel_v, by_name[parent].mu)
+            pts = conic_points(el, orb.pos[pj], by_name[parent].soi_outer, 128)
+            self._dotted(pts, cam, ORBIT_MOON, 2, int(t * 6))
+            sc = cam.world_to_screen(b.center)
+            if 0 <= sc.x < W and 0 <= sc.y < H:
+                v = cam.world_vec_to_screen(Vector2(float(rel_v[0]), float(rel_v[1]))) * 0.25
+                self._arrow(sc, v, ORBIT_MOON)
+        # Rocas en vuelo: cónica respecto al cuerpo dominante.
+        rocks = world.rocks
+        for k in rocks.flying_indices().tolist():
+            j = orb.dominant_body(rocks.pos[k])
+            b = world.planets[j]
+            el = orbital_elements(rocks.pos[k] - orb.pos[j], rocks.vel[k] - orb.vel[j], b.mu)
+            pts = conic_points(el, orb.pos[j], b.soi_outer, 96)
+            self._dotted(pts, cam, ORBIT_ROCK, 2, int(t * 6))
+            s = cam.world_to_screen(Vector2(float(rocks.pos[k, 0]), float(rocks.pos[k, 1])))
+            if 0 <= s.x < W and 0 <= s.y < H:
+                rv = rocks.vel[k] - orb.vel[j]
+                self._arrow(s, cam.world_vec_to_screen(Vector2(float(rv[0]), float(rv[1]))) * 0.12, ORBIT_ROCK)
+        # Trayectoria prevista del jugador (gravedad de juego) y su velocidad.
+        if player_path:
+            self._dotted([(q.x, q.y) for q in player_path], cam, (255, 140, 160), 2, int(t * 8))
+        ps = cam.world_to_screen(player.pos + player.up * 6)
+        self._arrow(ps, cam.world_vec_to_screen(player.vel) * 0.1, (255, 140, 160))
+
+    def _draw_aim(self, aim, world, cam, t: float) -> None:
+        c = self.canvas
+        W, H = c.get_size()
+        o = cam.world_to_screen(aim["origin"])
+        d = cam.world_vec_to_screen(aim["dir"])
+        k = aim["charge"]
+        if d.length_squared() > 1e-6:
+            d = d.normalize()
+            ln = 10 + 26 * k
+            col = _lerp_col(PREDICT[0], PREDICT[1], k)
+            for i in range(int(ln) // 3):
+                q = o + d * (4 + i * 3)
+                c.set_at((int(q.x), int(q.y)), col)
+            self._arrow(o + d * (4 + ln), d * 3, col)
+        pred = aim["prediction"]
+        if not pred:
+            return
+        pts = pred["points"]
+        prev = None
+        n = len(pts)
+        for i in range(0, n, 1):
+            s = cam.world_to_screen(Vector2(float(pts[i, 0]), float(pts[i, 1])))
+            if prev is not None and (i + int(t * 10)) % 3 != 0:
+                fade = 1.0 - 0.6 * i / n
+                col = tuple(int(v * fade) for v in PREDICT[0])
+                if (0 <= s.x < W and 0 <= s.y < H) or (0 <= prev.x < W and 0 <= prev.y < H):
+                    pygame.draw.line(c, col, prev, s, 1)
+            prev = s
+        if pred["impact"] is not None:
+            j, pt = pred["impact"]
+            s = cam.world_to_screen(Vector2(float(pt[0]), float(pt[1])))
+            r = 4 + int(2 * math.sin(t * 8))
+            pygame.draw.line(c, PREDICT[1], (s.x - r, s.y - r), (s.x + r, s.y + r), 1)
+            pygame.draw.line(c, PREDICT[1], (s.x - r, s.y + r), (s.x + r, s.y - r), 1)
+        # Máxima aproximación a cada cuerpo cercano que no se golpea.
+        imp = pred["impact"][0] if pred["impact"] is not None else -1
+        for j, dist in enumerate(pred["closest"].tolist()):
+            if j == imp or not (0 < dist < 260):
+                continue
+            pt = pred["closest_pt"][j]
+            if (pt[0] - pts[0, 0]) ** 2 + (pt[1] - pts[0, 1]) ** 2 < 60 * 60:
+                continue        # el cuerpo desde el que se lanza no cuenta
+            s = cam.world_to_screen(Vector2(float(pt[0]), float(pt[1])))
+            if not (0 <= s.x < W and 0 <= s.y < H):
+                continue
+            pygame.draw.circle(c, ORBIT_ROCK, (int(s.x), int(s.y)), 3, 1)
+            self.font.draw(c, f"{world.planets[j].name} {dist:.0f}", (int(s.x) + 5, int(s.y) - 3), ORBIT_ROCK, 1, OUTLINE)
+
+    # ------------------------------------------------------------------
+    def _draw_launcher(self, g, cam, t: float) -> None:
+        c = self.canvas
+        base = cam.world_to_screen(g.base())
+        W, H = c.get_size()
+        if not (-30 < base.x < W + 30 and -30 < base.y < H + 30):
+            return
+        z = cam.zoom
+        n = cam.world_vec_to_screen(g.normal())
+        r = Vector2(-n.y, n.x)
+
+        def tx(x, y):
+            return (base.x + (r.x * x + n.x * y) * z, base.y + (r.y * x + n.y * y) * z)
+
+        pygame.draw.polygon(c, OUTLINE, [tx(-10, -1), tx(-8, 3.5), tx(8, 3.5), tx(10, -1)])
+        pygame.draw.polygon(c, LAUNCH[0], [tx(-8.5, 0), tx(-7, 2.6), tx(7, 2.6), tx(8.5, 0)])
+        pulse = 0.5 + 0.5 * math.sin(t * 4.0)
+        glow = _lerp_col(LAUNCH[0], LAUNCH[1], 0.4 + 0.6 * max(pulse, g.flash))
+        pygame.draw.polygon(c, glow, [tx(-4, 1.2), tx(-3, 2.4), tx(3, 2.4), tx(4, 1.2)])
+        # Flecha hacia el destino.
+        d = cam.world_vec_to_screen(g.launch_direction(g.normal()))
+        if d.length_squared() > 1e-6:
+            d = d.normalize()
+            tip = Vector2(tx(0, 6)) + d * (10 + 3 * pulse) * z
+            self._arrow(Vector2(tx(0, 6)), tip - Vector2(tx(0, 6)), LAUNCH[1])
+        if z > 0.6:
+            s = cam.world_to_screen(g.planet.surface_point(g.angle, 22))
+            self.font.draw(c, "> " + g.target.name, (int(s.x), int(s.y)), LAUNCH[1], 1, OUTLINE, "center")
+
+    def _draw_resources(self, planet, cam, t: float) -> None:
+        c = self.canvas
+        W, H = c.get_size()
+        z = cam.zoom
+        if z < 0.35:
+            return
+        sc = cam.world_to_screen(planet.center)
+        reach = (planet.max_radius + 20) * z
+        if sc.x + reach < 0 or sc.x - reach > W or sc.y + reach < 0 or sc.y - reach > H:
+            return
+        ramp = planet.large.recipe.resource[1]
+        for res in planet.large.resources:
+            if res.collected:
+                continue
+            bob = math.sin(t * 2.0 + res.phase) * 1.2
+            s = cam.world_to_screen(planet.surface_point(res.angle, 4.0 + bob))
+            if not (-8 < s.x < W + 8 and -8 < s.y < H + 8):
+                continue
+            up = cam.world_vec_to_screen(planet.radial(res.angle))
+            rt = Vector2(-up.y, up.x)
+            h = 3.4 * z
+            w = 2.4 * z
+            pts = [s + up * h, s + rt * w, s - up * h * 0.6, s - rt * w]
+            pygame.draw.polygon(c, OUTLINE, _grow(pts, 1.0))
+            pygame.draw.polygon(c, ramp[2], pts)
+            pygame.draw.polygon(c, ramp[3], [s + up * h, s + rt * w, s])
+            if (int(t * 3 + res.phase) % 3) == 0:
+                q = s + up * (h + 2 + z)
+                if 0 <= q.x < W and 0 <= q.y < H:
+                    c.set_at((int(q.x), int(q.y)), ramp[3])
 
     # ------------------------------------------------------------------
     def _draw_particles(self, ps, cam) -> None:
@@ -143,7 +386,7 @@ class Renderer:
         n = cam.world_vec_to_screen(planet.surface_normal(la))
         t = Vector2(-n.y, n.x)
         half = (2.0 + 3.5 * k) * cam.zoom
-        col = planet.biome.core[0]
+        col = OUTLINE
         pygame.draw.line(self.canvas, col, ground - t * half, ground + t * half, max(1, int(1.6 * cam.zoom)))
 
     # ------------------------------------------------------------------

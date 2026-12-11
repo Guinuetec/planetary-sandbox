@@ -1,0 +1,299 @@
+"""Render de cuerpos grandes (los cinco planetas principales y el gigante gaseoso).
+
+Una textura cartesiana completa con un texel por unidad sería enorme (Titán
+mide más de 1600 unidades de diámetro), así que el render se hace por píxel
+en coordenadas polares:
+
+  * Para cada píxel se calcula el radio r y el ángulo θ en el sistema local
+    del planeta y se consulta el perfil de terreno H(θ), el nivel del mar,
+    el material de superficie, el subsuelo y el grosor de la capa superior.
+  * La banda exterior (lo que el jugador pisa) se dibuja con precisión de
+    píxel: capa superior, subsuelo, agua o lava con oleaje y una franja de
+    nubes en la atmósfera.
+  * El interior del disco (la "cara" del planeta vista desde el espacio:
+    continentes, océanos, glaciares, coladas de lava, cráteres...) sale de una
+    textura gruesa de LARGE_TEXEL unidades por texel, que da su identidad
+    al planeta cuando se ve de lejos.
+  * La luz es una esfera iluminada por el sol del fondo, con un mínimo en el
+    lado nocturno para que la superficie siga siendo jugable.
+
+Todo se calcula sobre la caja de pantalla del planeta con operaciones
+vectoriales (sin índices booleanos dispersos, que son lentos) y se cuantiza
+en rampas de 6 tonos con el mismo tramado Bayer que el resto del juego.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pygame
+
+import settings as S
+from background import BAYER4
+from procgen import fbm
+from worldgen import EMISSIVE_MATERIALS, MATERIALS, build_face
+
+TAU = math.tau
+_L = np.array(S.LIGHT_DIR, dtype=np.float64)
+_L /= np.linalg.norm(_L)
+_LX, _LY, _LZ = (float(c) for c in _L)
+NIGHT_FLOOR = 0.24          # luz mínima en el lado nocturno de los mundos grandes
+SUBSOIL_DEPTH = 10.0        # unidades bajo la superficie antes de mostrar la "cara"
+
+
+def _ramp6(color) -> list:
+    r, g, b = color
+    return [(int(r * k), int(g * k), int(b * k)) for k in (0.38, 0.52, 0.66, 0.8, 0.92, 1.0)]
+
+
+class LargeBodyVisual:
+    def __init__(self, planet):
+        self.texel = S.LARGE_TEXEL
+        n = len(planet.heights)
+        self.n = n
+        self.H = planet.heights.astype(np.float32)
+        self.rmax = float(planet.max_radius)
+        lw = planet.large
+        self.gas = lw is None
+        if lw is not None:
+            names = list(lw.materials)
+            ramps = [MATERIALS[nm] for nm in names]
+            self.sea = lw.sea_level.astype(np.float32)
+            self.sea_kind = lw.sea_kind
+            self.surf = lw.surface_mat.astype(np.int32)
+            self.sub = lw.subsoil_mat.astype(np.int32)
+            self.tops = lw.topsoil.astype(np.float32)
+            rec = lw.recipe
+            self.atm_w = float(rec.atmosphere_width)
+            self.atm_col = np.array(rec.atmosphere, dtype=np.float32)
+            self.m_water = names.index("water")
+            self.m_lava = names.index("lava")
+            self.m_cloud = names.index("cloud")
+            if rec.clouds is not None:
+                ramps[self.m_cloud] = _ramp6(rec.clouds)
+            self.has_sea = bool(self.sea_kind) and bool((self.sea > 0).any())
+            self.clouds = rec.clouds is not None
+            fmat, foff, half = build_face(lw, planet.radius, self.rmax + 2, self.texel, planet.seed)
+            self.emis_mat = np.array([nm in EMISSIVE_MATERIALS for nm in names])
+        else:
+            b = planet.biome
+            names = ["core", "crust", "detail"]
+            ramps = [b.core, b.crust, b.detail]
+            self.sea = np.zeros(n, dtype=np.float32)
+            self.sea_kind = 0
+            self.has_sea = False
+            self.surf = np.zeros(n, dtype=np.int32)
+            self.sub = np.zeros(n, dtype=np.int32)
+            self.tops = np.zeros(n, dtype=np.float32)
+            self.atm_w = 34.0
+            self.atm_col = np.array(b.atmosphere, dtype=np.float32)
+            self.m_water = self.m_lava = self.m_cloud = 0
+            self.clouds = False
+            fmat, foff, half = self._gas_face(planet)
+            self.emis_mat = np.zeros(3, dtype=bool)
+        self.palette = np.array(ramps, dtype=np.uint8).reshape(-1, 3)
+        self.pal32 = None
+        self.pal_fmt = None
+        self.face_mat = (fmat.astype(np.int32) * S.SHADE_LEVELS).ravel()
+        self.face_off = foff.astype(np.float32).ravel()
+        self.face_emis = self.emis_mat[fmat].astype(np.float32).ravel()
+        self.half = half
+        self.fsize = 2 * half + 1
+        # Variación angular fina de la capa superficial (motas, vetas).
+        rng = np.random.default_rng(planet.seed + 404)
+        self.grain = rng.choice(np.array([-0.6, 0.0, 0.0, 0.0, 0.6], dtype=np.float32), n)
+        # Nubes altas: ruido angular a lo largo de la atmósfera.
+        th = np.linspace(0, 1, n, endpoint=False, dtype=np.float32)
+        cn = fbm(np.cos(th * TAU) * planet.radius / 70 + 50, np.sin(th * TAU) * planet.radius / 70 + 50,
+                 planet.seed + 99, 4)
+        self.cloud_th = (cn > 0.56).astype(np.float32)
+        self.surf_emis = self.emis_mat[self.surf].astype(np.float32)
+        self.surf6 = self.surf * S.SHADE_LEVELS
+        self.sub6 = self.sub * S.SHADE_LEVELS
+        # Nivel del líquido con oleaje precalculado (se desplaza con el tiempo).
+        i = np.arange(n, dtype=np.float32)
+        wave = np.sin(i * np.float32(TAU * 0.5 / 12.0)) * np.float32(0.9)
+        self.sea_wave = np.where(self.sea > 0, self.sea + wave, 0.0).astype(np.float32)
+
+    def _map_palette(self, canvas: pygame.Surface) -> None:
+        self.pal32 = np.array([canvas.map_rgb(tuple(int(c) for c in col)) for col in self.palette],
+                              dtype=np.uint32)
+        self.pal_fmt = (canvas.get_shifts(), canvas.get_bitsize())
+
+    # ------------------------------------------------------------------
+    def _gas_face(self, planet):
+        texel = self.texel
+        R = planet.radius
+        half = int(math.ceil((self.rmax + 2) / texel))
+        c = np.arange(-half, half + 1, dtype=np.float32) * texel
+        X = c[:, None]
+        Y = c[None, :]
+        X2, Y2 = np.broadcast_arrays(X, Y)
+        warp = fbm(X2 / 160 + 3, Y2 / 90 + 7, planet.seed, 4) - 0.5
+        swirl = fbm(X2 / 50 + 9, Y2 / 30 + 1, planet.seed + 3, 3) - 0.5
+        v = Y2 / R + warp * 0.22 + swirl * 0.05
+        band = np.sin(v * 9.5) + 0.6 * np.sin(v * 23.0 + 1.3)
+        mat = np.full(X2.shape, 1, dtype=np.uint8)
+        mat[band > 0.75] = 0
+        mat[band < -0.9] = 2
+        off = np.round(swirl * 4.0).astype(np.int8)
+        # Gran tormenta ovalada.
+        sx, sy = R * 0.32, R * 0.38
+        d = ((X2 - sx) / (R * 0.16)) ** 2 + ((Y2 - sy) / (R * 0.09)) ** 2
+        mat[d < 1.0] = 0
+        off[d < 0.5] += 1
+        off[(d >= 1.0) & (d < 1.35)] -= 1
+        np.clip(off, -2, 2, out=off)
+        return mat, off, half
+
+    # ------------------------------------------------------------------
+    def draw(self, canvas: pygame.Surface, planet, cam, t: float) -> bool:
+        z = cam.zoom
+        sc = cam.world_to_screen(planet.center)
+        # De lejos la atmósfera se ensancha un poco para que la silueta se lea.
+        atm_w = min(max(self.atm_w, 2.5 / z), self.atm_w * 3.0)
+        reach = self.rmax + atm_w + 2
+        ext = reach * z
+        W, Hh = canvas.get_size()
+        x0 = max(0, int(sc.x - ext))
+        x1 = min(W, int(sc.x + ext) + 1)
+        y0 = max(0, int(sc.y - ext))
+        y1 = min(Hh, int(sc.y + ext) + 1)
+        if x0 >= x1 or y0 >= y1:
+            return False
+
+        a = cam.rotation + planet.spin_angle
+        ca, sa = math.cos(a) / z, math.sin(a) / z
+        xs = (np.arange(x0, x1, dtype=np.float32) + np.float32(0.5 - sc.x))[:, None]
+        ys = (np.arange(y0, y1, dtype=np.float32) + np.float32(0.5 - sc.y))[None, :]
+        lx2 = xs * np.float32(ca) + ys * np.float32(sa)
+        ly2 = ys * np.float32(ca) - xs * np.float32(sa)
+        r2 = lx2 * lx2 + ly2 * ly2
+        # Solo se procesan los píxeles dentro del disco + atmósfera (lista compacta).
+        sel = np.flatnonzero(r2 < np.float32(reach * reach))
+        if sel.size == 0:
+            return False
+        lx = lx2.ravel()[sel]
+        ly = ly2.ravel()[sel]
+        r = np.sqrt(r2.ravel()[sel])
+        r += np.float32(1e-3)
+        gx = (np.arange(x0, x1) & 3)[:, None]
+        gy = (np.arange(y0, y1) & 3)[None, :]
+        bay = BAYER4[gx, gy].ravel()[sel]
+
+        n = self.n
+        ti = (np.arctan2(ly, lx) * np.float32(n / TAU)).astype(np.int32)
+        ti %= n
+        Hs = np.take(self.H, ti)
+        sd = r - Hs
+        ground = sd <= 0
+
+        # Luz: esfera iluminada, con un mínimo nocturno.
+        spin = planet.spin_angle
+        cs, ss = math.cos(spin), math.sin(spin)
+        llx = np.float32(_LX * cs + _LY * ss)
+        lly = np.float32(-_LX * ss + _LY * cs)
+        dirl = (lx * llx + ly * lly) / r
+        q = np.minimum(r * np.float32(1.0 / self.rmax), np.float32(1.0))
+        lam = q * dirl + np.sqrt(np.float32(1.0) - q * q) * np.float32(_LZ)
+        lam *= np.float32(0.85)
+        lam += np.float32(0.15)
+        np.clip(lam, 0.0, 1.0, out=lam)
+        k5 = np.float32((1.0 - NIGHT_FLOOR) * (S.SHADE_LEVELS - 1))
+        light5 = lam * k5 + np.float32(NIGHT_FLOOR * (S.SHADE_LEVELS - 1))
+        base = light5 + bay
+
+        # --- Material por píxel -------------------------------------------------
+        inv = np.float32(1.0 / self.texel)
+        hf = np.float32(self.half + 0.5)
+        fx = (lx * inv + hf).astype(np.int32)
+        fy = (ly * inv + hf).astype(np.int32)
+        np.clip(fx, 0, self.fsize - 1, out=fx)
+        np.clip(fy, 0, self.fsize - 1, out=fy)
+        fx *= self.fsize
+        fx += fy
+        matidx = np.take(self.face_mat, fx)
+        off = np.take(self.face_off, fx)
+        has_emis = bool(self.emis_mat.any())
+        emis = np.take(self.face_emis, fx) if has_emis else None
+        if not self.gas:
+            depth = -sd
+            band = depth < np.float32(SUBSOIL_DEPTH)
+            top = depth < np.take(self.tops, ti)
+            matidx = np.where(band, np.where(top, np.take(self.surf6, ti), np.take(self.sub6, ti)), matidx)
+            boff = np.where(top, np.take(self.grain, ti) + (depth < np.float32(1.2)) * np.float32(0.9),
+                            off * np.float32(0.5) - np.float32(0.7))
+            off = np.where(band, boff, off)
+            if emis is not None:
+                emis = np.where(band & top, np.take(self.surf_emis, ti), np.where(band, np.float32(0), emis))
+        val = base + off
+
+        draw = ground
+        sky = ~ground
+        top_r = Hs
+        if self.has_sea:
+            shift = int(t * 9.0)
+            sea_w = np.take(self.sea_wave, (ti + shift) % n)
+            liquid = sky & (r < sea_w)
+            if liquid.any():
+                lava = self.sea_kind == 2
+                lm = (self.m_lava if lava else self.m_water) * S.SHADE_LEVELS
+                below = sea_w - r
+                lval = base + (below < np.float32(1.2)) * np.float32(1.0) - (below > np.float32(14)) * np.float32(1.0)
+                if lava:
+                    glow = np.float32(3.0 + 0.6 * math.sin(t * 2.4))
+                    lval = np.maximum(lval, bay * np.float32(0.5) + glow)
+                matidx = np.where(liquid, lm, matidx)
+                val = np.where(liquid, lval, val)
+                draw = draw | liquid
+                top_r = np.maximum(Hs, sea_w)
+                sky &= ~liquid
+        if emis is not None:
+            val = np.where(emis > 0, np.maximum(val, np.float32(3.2 + 0.5 * math.sin(t * 2.4))), val)
+
+        # Nubes: franja alta de la atmósfera.
+        alt = r - top_r
+        if self.clouds:
+            c0, c1 = atm_w * 0.35, atm_w * 0.6
+            cl = sky & (alt > c0) & (alt < c1) & (np.take(self.cloud_th, ti) > 0)
+            if cl.any():
+                matidx = np.where(cl, self.m_cloud * S.SHADE_LEVELS, matidx)
+                val = np.where(cl, base + np.float32(0.4), val)
+                draw = draw | cl
+                sky &= ~cl
+
+        lvl = val.astype(np.int32)
+        np.clip(lvl, 0, S.SHADE_LEVELS - 1, out=lvl)
+        lvl += matidx
+
+        # Atmósfera con tramado.
+        h = alt * np.float32(1.0 / atm_w)
+        strength = np.float32(1.0) - h
+        strength *= strength
+        strength *= np.float32(0.35) + np.float32(0.6) * np.clip(dirl + np.float32(0.45), 0.0, 1.0)
+        atm = sky & (alt > 0) & (alt < np.float32(atm_w)) & (strength * np.float32(1.15) > bay)
+
+        if self.pal32 is None or self.pal_fmt != (canvas.get_shifts(), canvas.get_bitsize()):
+            self._map_palette(canvas)
+        arr = pygame.surfarray.pixels2d(canvas)
+        region = arr[x0:x1, y0:y1]
+        nx, ny = x1 - x0, y1 - y0
+        buf = region.reshape(nx * ny)
+        di = np.flatnonzero(draw)
+        if di.size:
+            buf[sel[di]] = self.pal32[lvl[di]]
+        ai = np.flatnonzero(atm)
+        if ai.size:
+            idx = sel[ai]
+            cur = buf[idx]
+            rs, gs, bs, _ = canvas.get_shifts()
+            k = np.uint32(0)
+            out = np.zeros(idx.size, dtype=np.uint32)
+            for sh, ac in ((rs, self.atm_col[0]), (gs, self.atm_col[1]), (bs, self.atm_col[2])):
+                ch = ((cur >> np.uint32(sh)) & np.uint32(255)).astype(np.float32)
+                ch = ch * np.float32(0.55) + np.float32(ac * 0.45)
+                out |= ch.astype(np.uint32) << np.uint32(sh)
+            buf[idx] = out | (cur & ~np.uint32(((255 << rs) | (255 << gs) | (255 << bs)) & 0xFFFFFFFF)) | k
+        region[...] = buf.reshape(nx, ny)
+        del region, arr
+        return True
