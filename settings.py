@@ -44,7 +44,7 @@ GRAVITY_TRANSITION = 0.15   # el 2º planeta debe aportar al menos este % para h
 
 # --- Cámara ---------------------------------------------------------------
 ZOOM_DEFAULT = 1.4
-ZOOM_MIN = 0.06
+ZOOM_MIN = 0.008            # permite ver el sistema entero
 ZOOM_MAX = 2.6
 ZOOM_AIR_FACTOR = 0.8       # se aleja un poco en el aire para ver destinos
 CAM_POS_SMOOTH = 6.5
@@ -58,7 +58,8 @@ CAM_MARGIN = 48             # px del lienzo: el jugador nunca sale de este marge
 CAM_PAN_RETURN = 2.5
 
 # --- Render ---------------------------------------------------------------
-LIGHT_DIR = (-0.66, -0.56, 0.42)   # luz direccional del "sol" (x, y, z hacia el espectador)
+LIGHT_DIR = (-0.66, -0.56, 0.42)   # luz por defecto si no hay estrellas (x, y, z hacia el espectador)
+LIGHT_ELEVATION = 0.42      # componente z de la luz de las estrellas (hacia el espectador)
 AMBIENT_LIGHT = 0.05
 SHADE_LEVELS = 6
 ATMOSPHERE_WIDTH = 9.0
@@ -67,7 +68,7 @@ SPACE_COLOR = (7, 6, 15)
 # --- Mundo ampliado -----------------------------------------------------------
 WALK_SPEED_SPRINT = 210.0   # SHIFT: correr para explorar planetas grandes
 RESPAWN_DISTANCE_FAR = 6000.0
-SYSTEM_RADIUS = 9000.0      # más allá, una roca se considera escapada del sistema
+SYSTEM_RADIUS = 34000.0     # más allá, una roca se considera escapada del sistema
 LARGE_BODY_RADIUS = 200.0   # a partir de este radio se usa el render de planeta grande
 LARGE_TEXEL = 2.0           # unidades de mundo por texel de la textura de cara (planetas grandes)
 DISCOVERY_RADIUS = 70.0     # distancia (u) para descubrir un hito
@@ -99,3 +100,17 @@ ROCK_REST_LIFETIME = 90.0   # segundos que una roca posada permanece en la super
 PREDICT_DT = 1.0 / 30.0
 PREDICT_STEPS = 300         # 10 s de predicción de trayectoria
 PREDICT_REFRESH = 0.08      # s entre recálculos de la predicción
+
+# --- Estrellas -----------------------------------------------------------------
+STAR_HEAT_FACTOR = 3.4      # radio de calor = radio · factor · sqrt(luminosidad)
+STAR_REFERENCE_DISTANCE = 4000.0
+STAR_HEAT_DPS = 70.0        # daño por segundo justo sobre la fotosfera (crece al acercarse)
+STAR_CORONA = 0.85          # grosor de la corona visible (fracción del radio)
+
+# --- Salud -----------------------------------------------------------------------
+PLAYER_MAX_HEALTH = 100.0
+HEALTH_REGEN = 6.0          # puntos/s cuando no se recibe daño
+HEALTH_REGEN_DELAY = 3.0    # s sin daño antes de regenerar
+LAVA_DAMAGE = 18.0          # por contacto con lava (además del rebote)
+RESPAWN_INVULNERABLE = 2.0  # s de invulnerabilidad tras reaparecer
+DEATH_DELAY = 1.6           # s de pantalla de "sistemas críticos" antes de reaparecer

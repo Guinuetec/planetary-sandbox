@@ -10,7 +10,8 @@ from pygame.math import Vector2
 from background import Background
 from orbital import conic_points, orbital_elements
 from pixelfont import PixelFont
-from planet_render import PlanetRenderer, _L
+import lighting
+from planet_render import PlanetRenderer
 from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
@@ -96,7 +97,6 @@ class Renderer:
         idx = np.flatnonzero(rocks.state != 0)
         if idx.size == 0:
             return
-        ls = cam.world_vec_to_screen(Vector2(_L[0], _L[1]))
         for k in idx.tolist():
             s = cam.world_to_screen(Vector2(float(rocks.pos[k, 0]), float(rocks.pos[k, 1])))
             if not (-6 < s.x < W + 6 and -6 < s.y < H + 6):
@@ -105,6 +105,8 @@ class Renderer:
             if rad < 1.2:
                 c.set_at((int(s.x), int(s.y)), ROCK[3])
                 continue
+            lx, ly, _ = lighting.light_dir(float(rocks.pos[k, 0]), float(rocks.pos[k, 1]))
+            ls = cam.world_vec_to_screen(Vector2(lx, ly))
             rot = float(rocks.rot[k]) + cam.rotation
             pts = []
             for i in range(6):
@@ -405,7 +407,8 @@ class Renderer:
             x *= f
             return (base.x + right.x * x * sx + up.x * y * sy, base.y + right.y * x * sx + up.y * y * sy)
 
-        ls = cam.world_vec_to_screen(Vector2(_L[0], _L[1]))
+        lx, ly, _ = lighting.light_dir(pos.x, pos.y)
+        ls = cam.world_vec_to_screen(Vector2(lx, ly))
         light = up.dot(ls) * 0.5 + right.dot(ls) * f * 0.3 + 0.55
         shade = 3 if light > 0.85 else (2 if light > 0.45 else 1)
         suit = SUIT[shade]

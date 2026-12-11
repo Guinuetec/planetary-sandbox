@@ -8,6 +8,7 @@ import random
 import numpy as np
 from pygame.math import Vector2
 
+import lighting
 import settings as S
 import system_config as C
 from entities import Geyser, Launcher, Shard
@@ -52,6 +53,8 @@ class World:
             self.planets.append(p)
             self.by_name[p.name] = p
 
+        self.stars = [p for p in self.planets if p.kind == "star"]
+        lighting.set_stars(self.stars)
         self.field = GravityField(self.planets)
         self.orbits = OrbitalSystem(self.planets)
         self.rocks = RockSystem(max_rocks)
@@ -77,7 +80,7 @@ class World:
         self.shards: list[Shard] = []
         rng = random.Random(seed + 5)
         for p in self.planets:
-            if p.kind == "gas":
+            if not p.solid:
                 continue
             count = shards.get(p.name, 1)
             base = rng.uniform(0, math.tau)
@@ -86,7 +89,7 @@ class World:
                 alt = rng.uniform(16, 52)
                 self.shards.append(Shard(p, ang, alt))
 
-        start = self.by_name.get("TERRA", self.planets[0])
+        start = self.by_name.get("TERRA") or next((p for p in self.planets if p.solid), self.planets[0])
         self.spawn_planet = start
         self.spawn_angle = self._dry_spawn_angle(start)
         self.time = 0.0
@@ -110,6 +113,10 @@ class World:
                    for g in self.geysers):
                 continue
             score = -abs(planet.slope_at(a)) - abs(planet.height_at(a) - planet.radius - 8) * 0.2
+            # Preferir el lado diurno (de cara a la estrella).
+            lx, ly, _ = lighting.light_for(planet)
+            r = planet.radial(a)
+            score += 3.0 * (r.x * lx + r.y * ly)
             if score > best_score:
                 best, best_score = a, score
         return best
@@ -148,6 +155,10 @@ class World:
 
     def throw_rock(self, origin: Vector2, velocity: Vector2) -> int:
         return self.rocks.spawn((origin.x, origin.y), (velocity.x, velocity.y), self.orbits)
+
+    def activate_lighting(self) -> None:
+        """Vuelve a registrar las estrellas de este mundo (si se alternan varios mundos)."""
+        lighting.set_stars(self.stars)
 
     def nearest_planet(self, pos: Vector2):
         return min(self.planets, key=lambda p: p.surface_distance(pos))

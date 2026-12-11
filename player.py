@@ -23,6 +23,7 @@ import math
 from pygame.math import Vector2
 
 import settings as S
+from health import Health
 from input_state import InputState
 from physics import (GravitySample, approach, approach_angle, perp, unit,
                      vec_angle, wrap_angle)
@@ -95,6 +96,7 @@ class Player:
         self.guide = None             # destino de una lanzadera (corrección de rumbo suave)
         self.guide_src = None
         self.ground_time = 0.0        # tiempo seguido en el suelo (las lanzaderas esperan un instante)
+        self.health = Health()
 
     # ------------------------------------------------------------------
     @property
@@ -371,6 +373,12 @@ class Player:
             h = p.height_at(la)
             if d2 >= h * h:
                 continue
+            if p.kind == "star":
+                # Tocar la fotosfera es letal: el juego gestiona la muerte.
+                self.events.append(("star", p))
+                self.pos = p.surface_point(la, 4.0)
+                self.vel = p.surface_velocity(self.pos) + p.radial(la) * 120.0
+                return True
             if p.kind == "gas":
                 # Los gigantes gaseosos no tienen suelo: el jugador se hunde.
                 self.events.append(("gas", p))

@@ -8,6 +8,7 @@ from pygame.math import Vector2
 
 import settings as S
 from camera import Camera
+from health import environment_damage, star_heat
 from hud import HUD
 from input_state import InputState
 from player import Player
@@ -29,6 +30,14 @@ ROCK_EVENT_TEXT = {
     "escape": ("ROCA PERDIDA EN EL ESPACIO", (200, 170, 255)),
     "melt": ("ROCA FUNDIDA EN LA LAVA", (255, 130, 70)),
     "sink": ("ROCA HUNDIDA EN {}", (230, 200, 170)),
+    "vapor": ("ROCA VAPORIZADA POR {}", (255, 190, 110)),
+}
+
+DEATH_TEXT = {
+    "heat": "SOBRECALENTAMIENTO",
+    "star": "INCINERADO EN LA FOTOSFERA",
+    "lava": "DAÑOS POR LAVA",
+    "pressure": "APLASTADO POR LA PRESIÓN",
 }
 
 
@@ -72,6 +81,9 @@ class Game:
         self.last_rock_status = ""
         self.region = ""
         self.safe_spot = None             # (planeta, ángulo local) seco para reaparecer
+        self.death_timer = 0.0            # >0: secuencia de muerte en curso
+        self.heat = 0.0                   # 0..1 calor estelar en la posición del jugador
+        self.deaths = 0
 
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self._handle_player_events()
@@ -249,6 +261,8 @@ class Game:
 
     def step(self, dt: float, inp: InputState) -> None:
         w = self.world
+        if self.death_timer > 0.0:
+            inp = InputState()        # sin control durante la secuencia de muerte
         w.update(dt)
         self.player.update(dt, inp, w)
         p = self.player
@@ -273,6 +287,7 @@ class Game:
         self._explore(p)
         self._handle_player_events()
         self._handle_world_events()
+        self._update_health(dt)
 
         if self.charging:
             self.charge += dt
@@ -281,10 +296,42 @@ class Game:
                 down = any(k in self.held for k in AIM_DOWN_KEYS)
                 self.aim_elev = max(-1.2, min(math.pi - 0.2, self.aim_elev + (up - down) * AIM_RATE * dt))
 
-        if not p.grounded:
+        if not p.grounded and self.death_timer <= 0.0:
             near = min(pl.surface_distance(p.pos) for pl in w.planets)
             if near > S.RESPAWN_DISTANCE_FAR or p.air_time > S.RESPAWN_AIR_TIME:
                 self.respawn()
+
+    def _update_health(self, dt: float) -> None:
+        """Peligros ambientales, regeneración, muerte y reaparición."""
+        p = self.player
+        h = p.health
+        self.heat = star_heat(self.world, p.pos)
+        if self.death_timer > 0.0:
+            self.death_timer -= dt
+            if self.death_timer <= 0.0:
+                self.death_timer = 0.0
+                self.respawn()
+                h.revive()
+            return
+        dps, cause = environment_damage(self.world, p)
+        if dps > 0.0:
+            h.damage(dps * dt, cause)
+        h.update(dt)
+        if h.dead:
+            self.die(h.last_cause)
+
+    def die(self, cause: str) -> None:
+        """Inicia la secuencia de muerte: se reaparece en el último lugar seguro sin perder nada."""
+        if self.death_timer > 0.0:
+            return
+        p = self.player
+        p.health.kill(cause)
+        self.death_timer = S.DEATH_DELAY
+        self.deaths += 1
+        self.charging = False
+        self.world.particles.burst(p.body_center, p.up, 30, 140, (255, 150, 90), spread=math.pi,
+                                   life=0.9, fade_color=(60, 20, 20))
+        self.hud.announce("SISTEMAS CRÍTICOS", DEATH_TEXT.get(cause, "UNIDAD DESTRUIDA") + " · REINICIANDO")
 
     def _explore(self, p) -> None:
         """Recursos, hitos y regiones de los mundos grandes."""
@@ -355,9 +402,12 @@ class Game:
             elif kind == "lava":
                 w.particles.burst(p.pos, p.up, 22, 120, (255, 170, 60), spread=0.9, life=0.6,
                                   fade_color=(90, 20, 10))
+                p.health.damage(S.LAVA_DAMAGE, "lava")
                 self.hud.toast("¡QUEMA! LA LAVA TE EXPULSA", (255, 130, 70))
             elif kind == "swim":
                 w.particles.burst(p.pos, -p.up, 4, 30, (190, 230, 255), spread=1.0, life=0.4)
+            elif kind == "star":
+                self.die("star")
             elif kind == "gas":
                 self.hud.toast(f"{ev[1].name} NO TIENE SUPERFICIE", (240, 200, 170))
                 self.respawn()
@@ -469,6 +519,11 @@ class Game:
             "orbits": self.renderer.show_orbits,
             "charge": min(1.0, self.charge / S.THROW_CHARGE_TIME) if self.charging else None,
             "throw_speed": self.throw_speed() if self.charging else 0.0,
+            "health": p.health.hp,
+            "health_max": p.health.max_hp,
+            "damage_flash": p.health.flash,
+            "heat": self.heat,
+            "dead": self.death_timer > 0.0,
         }
 
     def frame(self, real_dt: float) -> None:
@@ -495,7 +550,9 @@ class Game:
             aim = {"origin": origin, "dir": self.aim_direction(), "charge": min(1.0, self.charge / S.THROW_CHARGE_TIME),
                    "prediction": self.prediction}
         self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path)
-        self.hud.draw(self.canvas, self.hud_info())
+        info = self.hud_info()
+        self.hud.draw_overlays(self.canvas, info, self.world.time)
+        self.hud.draw(self.canvas, info)
         if self.paused:
             self.hud.draw_pause(self.canvas)
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)

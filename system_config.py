@@ -1,5 +1,9 @@
 """Definición declarativa del sistema planetario.
 
+El Sol está en el origen y los planetas principales se colocan a distintas
+distancias de él (SLOTS): el más cercano (IGNIS) es volcánico y el más
+lejano del sistema interior (CRYON) helado.
+
 Para añadir un cuerpo basta con añadir un PlanetSpec a BODIES: la física
 (campo de juego, gravitación newtoniana, colisiones) y el render se
 configuran solos a partir de estos datos.
@@ -13,27 +17,52 @@ configuran solos a partir de estos datos.
 * Tamaños (radius), masas (mass u orbital_g) y rotación (spin) son
   independientes para cada cuerpo.
 """
+import math
+
 from planet import PlanetSpec
 
+
+def orbit_slot(distance: float, angle_deg: float) -> tuple[float, float]:
+    """Posición a 'distance' del Sol (en el origen) y 'angle_deg' grados (Y hacia abajo)."""
+    a = math.radians(angle_deg)
+    return (round(distance * math.cos(a), 1), round(distance * math.sin(a), 1))
+
+
+# Distancias al Sol de los cuerpos principales (configurables).
+SLOTS = {
+    "IGNIS": orbit_slot(2400, -110),
+    "TERRA": orbit_slot(3900, 20),
+    "VERDANT": orbit_slot(5200, 150),
+    "TITAN": orbit_slot(6400, -40),
+    "CRYON": orbit_slot(7600, -150),
+    "NIMBUS": orbit_slot(9000, 75),
+}
+
 BODIES = [
+    # ------------------------------------------------------------- estrella
+    # El Sol es un cuerpo físico: atrae rocas y lunas cercanas (masa/SOI), emite
+    # la luz que ilumina cada planeta y su calor daña al jugador al acercarse.
+    PlanetSpec("SOL", kind="star", center=(0, 0), radius=320, gravity=760, influence=420,
+               spin=0.01, seed=7, orbital_g=300, soi_inner=900, soi_outer=1150,
+               temperature=5800, luminosity=1.0),
     # ------------------------------------------------------------ principales
-    PlanetSpec("TERRA", kind="planet", recipe="terra", center=(0, 0), radius=380,
+    PlanetSpec("TERRA", kind="planet", recipe="terra", center=SLOTS["TERRA"], radius=380,
                gravity=700, influence=230, spin=0.0, seed=101, orbital_g=200,
                soi_inner=1350, soi_outer=1650, atm_height=90, atm_density=0.9),
-    PlanetSpec("VERDANT", kind="planet", recipe="verdant", center=(3150, -650), radius=520,
+    PlanetSpec("VERDANT", kind="planet", recipe="verdant", center=SLOTS["VERDANT"], radius=520,
                gravity=700, influence=230, spin=0.0, seed=202, orbital_g=170,
                soi_inner=1250, soi_outer=1550, atm_height=110, atm_density=1.1),
-    PlanetSpec("TITAN", kind="planet", recipe="titan", center=(1500, 3450), radius=620,
+    PlanetSpec("TITAN", kind="planet", recipe="titan", center=SLOTS["TITAN"], radius=620,
                gravity=700, influence=230, spin=0.0, seed=303, orbital_g=150,
                soi_inner=1650, soi_outer=1950),
-    PlanetSpec("CRYON", kind="planet", recipe="cryon", center=(-3350, 850), radius=470,
+    PlanetSpec("CRYON", kind="planet", recipe="cryon", center=SLOTS["CRYON"], radius=470,
                gravity=700, influence=230, spin=0.0, seed=404, orbital_g=180,
                soi_inner=1450, soi_outer=1750, atm_height=70, atm_density=0.5),
-    PlanetSpec("IGNIS", kind="planet", recipe="ignis", center=(-1150, -3050), radius=340,
+    PlanetSpec("IGNIS", kind="planet", recipe="ignis", center=SLOTS["IGNIS"], radius=340,
                gravity=700, influence=230, spin=0.0, seed=505, orbital_g=190,
                soi_inner=1200, soi_outer=1500, atm_height=80, atm_density=1.4),
     # ------------------------------------------------------- gigante gaseoso
-    PlanetSpec("NIMBUS", kind="gas", biome="gas", center=(5600, 3900), radius=700,
+    PlanetSpec("NIMBUS", kind="gas", biome="gas", center=SLOTS["NIMBUS"], radius=700,
                gravity=700, influence=230, spin=0.0, seed=606, orbital_g=260,
                soi_inner=2300, soi_outer=2700, atm_height=160, atm_density=1.6),
     # ------------------------------------------------- lunas (las originales)

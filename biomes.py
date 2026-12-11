@@ -205,6 +205,16 @@ _add(Biome(
 ))
 
 _add(Biome(
+    key="star",
+    subtitle="ESTRELLA · NO HAY SUPERFICIE",
+    core=hexramp("3a0a06", "7a1e08", "b8420c", "e8761a", "ffb040", "ffe08a"),
+    crust=hexramp("5a1408", "a0300a", "dc5c12", "ff9426", "ffc862", "fff0c0"),
+    detail=hexramp("200404", "4a0c06", "7a1c08", "a83410", "d85a1c", "ff8a30"),
+    atmosphere=(255, 190, 110),
+    style="gas",
+))
+
+_add(Biome(
     key="asteroid",
     subtitle="ASTEROIDE",
     core=hexramp("141016", "28222a", "40383e", "5a5054", "786c6c", "9a8c88"),

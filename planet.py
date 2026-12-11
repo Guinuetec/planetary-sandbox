@@ -11,7 +11,8 @@ Cada cuerpo tiene dos "gravedades":
   * mass / soi: la gravitación newtoniana que mueve lunas y rocas
     (ver orbital.py).
 
-Tipos (kind): "planet" (mundo grande explorable), "moon", "asteroid" y "gas".
+Tipos (kind): "planet" (mundo grande explorable), "moon", "asteroid", "gas"
+y "star" (estrella: emite luz y calor, sin superficie transitable).
 """
 from __future__ import annotations
 
@@ -52,6 +53,10 @@ class PlanetSpec:
     soi_outer: float | None = None
     atm_height: float = 0.0        # grosor de la atmósfera con rozamiento
     atm_density: float = 0.0       # coeficiente de rozamiento en la superficie (1/s)
+    # Estrellas
+    temperature: float = 5800.0    # K: color del plasma y de la luz
+    luminosity: float = 1.0        # relativa al Sol: alcance del calor y brillo
+    heat_radius: float | None = None   # distancia al centro donde empieza el daño por calor
 
 
 class Planet:
@@ -76,8 +81,8 @@ class Planet:
             self.biome = self.large.biome
             self.heights = self.large.heights
             self.decorations = self.large.decorations
-        elif spec.kind == "gas":
-            self.biome = BIOMES[spec.biome]
+        elif spec.kind in ("gas", "star"):
+            self.biome = BIOMES[spec.biome or spec.kind]
             self.heights = np.full(1024, self.radius)
             self.decorations = []
         else:
@@ -116,6 +121,17 @@ class Planet:
         self.soi_outer = spec.soi_outer if spec.soi_outer is not None else self.soi_inner * 1.6
         self.atm_height = spec.atm_height
         self.atm_density = spec.atm_density
+        self.temperature = spec.temperature
+        self.luminosity = spec.luminosity
+        if spec.heat_radius is not None:
+            self.heat_radius = float(spec.heat_radius)
+        else:
+            self.heat_radius = self.radius * S.STAR_HEAT_FACTOR * math.sqrt(max(spec.luminosity, 0.0))
+
+    @property
+    def solid(self) -> bool:
+        """¿Tiene una superficie sobre la que caminar?"""
+        return self.kind not in ("gas", "star")
 
     # ------------------------------------------------------------------
     def update(self, dt: float) -> None:

@@ -16,6 +16,7 @@ import numpy as np
 import pygame
 from pygame.math import Vector2
 
+import lighting
 import settings as S
 from background import BAYER4
 from procgen import build_planet_texture
@@ -31,8 +32,9 @@ class PlanetVisual:
 
     Todo lo que no depende de la cámara se guarda en texturas: distancia con
     signo a la superficie, material, tono base iluminado y fuerza de la
-    atmósfera. La luz es fija en el mundo, así que solo hay que volver a
-    iluminar cuando el planeta gira.
+    atmósfera. La luz viene de la estrella: solo hay que volver a iluminar
+    cuando cambia el ángulo de la luz en el sistema local (giro del cuerpo
+    o desplazamiento orbital).
     """
 
     def __init__(self, planet):
@@ -70,19 +72,22 @@ class PlanetVisual:
         self.flat_emis = self.emis.astype(np.float32).ravel()
         self.palette = np.array([b.core, b.crust, b.detail], dtype=np.uint8).reshape(-1, 3)
         self.atm = np.array(b.atmosphere, dtype=np.float32)
-        self.lit_spin = None
+        self.lit_key = None
         self.flat_base = None
         self.flat_atm = None
 
-    def relight(self, spin: float) -> None:
-        if self.lit_spin is not None and abs((spin - self.lit_spin + math.pi) % TAU - math.pi) < 0.004:
+    def relight(self, spin: float, light=None) -> None:
+        LX, LY, LZ = light if light is not None else (_LX, _LY, _LZ)
+        key = math.atan2(LY, LX) - spin            # ángulo de la luz en el sistema local
+        if self.lit_key is not None and abs((key - self.lit_key[0] + math.pi) % TAU - math.pi) < 0.004 \
+                and abs(LZ - self.lit_key[1]) < 0.01:
             return
-        self.lit_spin = spin
+        self.lit_key = (key, LZ)
         c, s = math.cos(spin), math.sin(spin)
-        llx = _LX * c + _LY * s           # luz del mundo expresada en el sistema local
-        lly = -_LX * s + _LY * c
+        llx = LX * c + LY * s           # luz del mundo expresada en el sistema local
+        lly = -LX * s + LY * c
         dirl = self.nx * llx + self.ny * lly
-        lam = self.q * dirl + self.nz * _LZ
+        lam = self.q * dirl + self.nz * LZ
         inten = S.AMBIENT_LIGHT + (1.0 - S.AMBIENT_LIGHT) * np.clip(lam, 0.0, 1.0)
         base = inten * (S.SHADE_LEVELS - 1) + self.off + self.rim * (lam > 0.2)
         if self.has_emissive:
@@ -106,7 +111,10 @@ class PlanetRenderer:
     def visual(self, planet):
         v = self.visuals.get(planet.index)
         if v is None:
-            if self.is_large(planet):
+            if planet.kind == "star":
+                from star_render import StarVisual
+                v = StarVisual(planet)
+            elif self.is_large(planet):
                 from large_render import LargeBodyVisual
                 v = LargeBodyVisual(planet)
             else:
@@ -129,7 +137,7 @@ class PlanetRenderer:
         y1 = min(H, int(sc.y + ext) + 1)
         if x0 >= x1 or y0 >= y1:
             return False
-        v.relight(planet.spin_angle)
+        v.relight(planet.spin_angle, lighting.light_for(planet))
 
         # Píxel de pantalla -> texel local:  l = R(-(rotación + giro)) * (s - centro) / zoom
         a = cam.rotation + planet.spin_angle
@@ -197,7 +205,8 @@ class PlanetRenderer:
         b = planet.biome
         z = cam.zoom
         W, H = canvas.get_size()
-        ls = cam.world_vec_to_screen(Vector2(_LX, _LY))
+        lx, ly, lz = lighting.light_for(planet)
+        ls = cam.world_vec_to_screen(Vector2(lx, ly))
         sc_center = cam.world_to_screen(planet.center)
         reach = (planet.max_radius + 60) * z
         if (sc_center.x + reach < 0 or sc_center.x - reach > W or
@@ -235,7 +244,7 @@ class PlanetRenderer:
             if d.sway:
                 sw = math.sin(t * 1.7 + d.phase) * d.sway * 0.08
                 up = (up + right * sw).normalize()
-            lit = max(0.0, n.dot(ls)) * 0.85 + 0.25 * _LZ
+            lit = max(0.0, n.dot(ls)) * 0.85 + 0.25 * lz
             shade = 0 if lit < 0.15 else (1 if lit < 0.38 else (2 if lit < 0.62 else 3))
 
             def tx(px, py):
