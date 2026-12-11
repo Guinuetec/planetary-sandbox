@@ -12,13 +12,10 @@ from orbital import conic_points, orbital_elements
 from pixelfont import PixelFont
 import lighting
 from planet_render import PlanetRenderer
+from robot_render import draw_robot
 from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
-SUIT = [(92, 88, 112), (160, 156, 178), (222, 218, 226), (250, 248, 240)]
-VISOR = [(16, 26, 58), (34, 64, 120), (120, 200, 255)]
-PACK = [(40, 60, 72), (70, 104, 112), (110, 150, 150)]
-SCARF = [(150, 40, 60), (238, 92, 84), (255, 160, 120)]
 SHARD = [(150, 96, 30), (255, 196, 80), (255, 240, 190)]
 ROCK = [(46, 40, 44), (98, 88, 86), (150, 138, 128), (200, 190, 176)]
 ORBIT_MOON = (120, 170, 255)
@@ -72,6 +69,8 @@ class Renderer:
                 self._draw_launcher(g, cam, t)
             else:
                 self._draw_geyser(g, cam, t)
+        for ch in world.chargers:
+            self._draw_charger(ch, cam, t)
         for s in world.shards:
             if not s.collected:
                 self._draw_shard(s, cam, t)
@@ -83,7 +82,7 @@ class Renderer:
         self._draw_particles(world.particles, cam)
         pos, up_angle = player.render_state(alpha)
         self._draw_shadow(player, pos, world, cam)
-        self._draw_player(player, pos, up_angle, cam)
+        draw_robot(c, player, pos, up_angle, cam, player.time)
         if aim is not None:
             self._draw_aim(aim, world, cam, t)
 
@@ -274,6 +273,36 @@ class Renderer:
             s = cam.world_to_screen(g.planet.surface_point(g.angle, 22))
             self.font.draw(c, "> " + g.target.name, (int(s.x), int(s.y)), LAUNCH[1], 1, OUTLINE, "center")
 
+    def _draw_charger(self, ch, cam, t: float) -> None:
+        """Poste de carga: mástil con enchufe y baliza (sin conectar parpadea en cian)."""
+        c = self.canvas
+        base = cam.world_to_screen(ch.base())
+        W, H = c.get_size()
+        if not (-30 < base.x < W + 30 and -30 < base.y < H + 30) or cam.zoom < 0.3:
+            return
+        z = cam.zoom
+        n = cam.world_vec_to_screen(ch.normal())
+        r = Vector2(-n.y, n.x)
+
+        def tx(x, y):
+            return (base.x + (r.x * x + n.x * y) * z, base.y + (r.y * x + n.y * y) * z)
+
+        foot = [tx(-3.5, -1), tx(3.5, -1), tx(2.5, 1.5), tx(-2.5, 1.5)]
+        pygame.draw.polygon(c, OUTLINE, _grow(foot, 1.0))
+        pygame.draw.polygon(c, (70, 76, 92), foot)
+        mast = [tx(-1.1, 1.0), tx(1.1, 1.0), tx(0.9, ch.HEIGHT), tx(-0.9, ch.HEIGHT)]
+        pygame.draw.polygon(c, OUTLINE, _grow(mast, 1.0))
+        pygame.draw.polygon(c, (130, 140, 158), mast)
+        box = [tx(-1.8, ch.HEIGHT - 3.4), tx(1.8, ch.HEIGHT - 3.4), tx(1.8, ch.HEIGHT - 1.0), tx(-1.8, ch.HEIGHT - 1.0)]
+        pygame.draw.polygon(c, OUTLINE, _grow(box, 1.0))
+        pygame.draw.polygon(c, (232, 132, 38), box)
+        sp = cam.world_to_screen(ch.socket_pos())
+        pygame.draw.circle(c, OUTLINE, (int(sp.x), int(sp.y)), max(1, int(0.9 * z)))
+        on = ch.in_use or (int(t * 2.5 + ch.angle * 7) % 2 == 0)
+        col = (120, 255, 180) if ch.in_use else ((110, 220, 255) if on else (40, 80, 100))
+        tip = tx(0, ch.HEIGHT + 1.2)
+        pygame.draw.circle(c, col, (int(tip[0]), int(tip[1])), max(1, int(1.0 * z)))
+
     def _draw_resources(self, planet, cam, t: float) -> None:
         c = self.canvas
         W, H = c.get_size()
@@ -392,83 +421,6 @@ class Renderer:
         pygame.draw.line(self.canvas, col, ground - t * half, ground + t * half, max(1, int(1.6 * cam.zoom)))
 
     # ------------------------------------------------------------------
-    def _draw_player(self, player, pos: Vector2, up_angle: float, cam) -> None:
-        c = self.canvas
-        z = cam.zoom
-        base = cam.world_to_screen(pos)
-        up = cam.world_vec_to_screen(Vector2(math.cos(up_angle), math.sin(up_angle)))
-        right = Vector2(-up.y, up.x)
-        f = player.facing
-        sq = player.squash
-        sx = z / math.sqrt(sq)
-        sy = z * sq
-
-        def tx(x, y):
-            x *= f
-            return (base.x + right.x * x * sx + up.x * y * sy, base.y + right.y * x * sx + up.y * y * sy)
-
-        lx, ly, _ = lighting.light_dir(pos.x, pos.y)
-        ls = cam.world_vec_to_screen(Vector2(lx, ly))
-        light = up.dot(ls) * 0.5 + right.dot(ls) * f * 0.3 + 0.55
-        shade = 3 if light > 0.85 else (2 if light > 0.45 else 1)
-        suit = SUIT[shade]
-        suit_dark = SUIT[shade - 1]
-
-        # Bufanda (detrás del cuerpo).
-        pts = [cam.world_to_screen(p) for p in player.scarf.points]
-        if len(pts) >= 2:
-            wdt = max(1, int(1.8 * z))
-            pygame.draw.lines(c, OUTLINE, False, pts, wdt + 2)
-            pygame.draw.lines(c, SCARF[1], False, pts, wdt)
-            pygame.draw.line(c, SCARF[2], pts[0], pts[1], max(1, wdt - 1))
-
-        # Piernas animadas.
-        if player.grounded:
-            ph = player.walk_phase * math.tau
-            s1 = math.sin(ph)
-            legs = [((-1.4, 4.2), (-1.4 + s1 * 2.4, max(0.0, -math.cos(ph)) * 1.4)),
-                    ((1.4, 4.2), (1.4 - s1 * 2.4, max(0.0, math.cos(ph)) * 1.4))]
-        else:
-            tuck = 1.6 if player.vel.dot(cam.screen_vec_to_world(up)) > 0 else 0.6
-            legs = [((-1.4, 4.2), (-2.4, tuck)), ((1.4, 4.2), (1.8, tuck + 0.8))]
-        lw = max(1, int(1.7 * z))
-        for a, b in legs:
-            pygame.draw.line(c, OUTLINE, tx(*a), tx(*b), lw + 2)
-        for i, (a, b) in enumerate(legs):
-            pygame.draw.line(c, suit_dark if i == 0 else suit, tx(*a), tx(*b), lw)
-
-        # Mochila.
-        pack = [tx(-3.0, 4.6), tx(-5.0, 5.0), tx(-5.0, 9.0), tx(-3.0, 9.4)]
-        pygame.draw.polygon(c, OUTLINE, _grow(pack, 1.0))
-        pygame.draw.polygon(c, PACK[1 if shade < 3 else 2], pack)
-
-        # Cuerpo.
-        body = [tx(-3.0, 3.4), tx(3.0, 3.4), tx(3.3, 7.6), tx(2.4, 9.4), tx(-2.4, 9.4), tx(-3.3, 7.6)]
-        pygame.draw.polygon(c, OUTLINE, _grow(body, 1.0))
-        pygame.draw.polygon(c, suit, body)
-        pygame.draw.polygon(c, suit_dark, [tx(-3.0, 3.4), tx(3.0, 3.4), tx(3.1, 4.6), tx(-3.1, 4.6)])
-        pygame.draw.line(c, SCARF[0], tx(-2.4, 9.2), tx(2.4, 9.2), max(1, int(1.2 * z)))
-
-        # Casco y visor.
-        hc = tx(0.2, 11.6)
-        hr = max(2, int(3.9 * z))
-        pygame.draw.circle(c, OUTLINE, (int(hc[0]), int(hc[1])), hr + 1)
-        pygame.draw.circle(c, suit, (int(hc[0]), int(hc[1])), hr)
-        vc = tx(1.4, 11.8)
-        vr = max(1, int(2.5 * z))
-        pygame.draw.circle(c, VISOR[0], (int(vc[0]), int(vc[1])), vr)
-        if vr >= 2:
-            pygame.draw.circle(c, VISOR[1], (int(vc[0]), int(vc[1])), max(1, vr - 1))
-            hl = tx(2.2, 12.8)
-            c.set_at((int(hl[0]), int(hl[1])), VISOR[2])
-
-        # Antena con luz.
-        a0 = tx(-1.2, 15.0)
-        a1 = tx(-2.2, 17.8)
-        pygame.draw.line(c, OUTLINE, a0, a1, max(1, int(z)))
-        blink = 0.5 + 0.5 * math.sin(player.time * 4.0)
-        tip = _lerp_col(SCARF[0], SCARF[2], blink)
-        pygame.draw.circle(c, tip, (int(a1[0]), int(a1[1])), max(1, int(1.1 * z)))
 
 
 def _grow(pts, px):

@@ -11,7 +11,7 @@ from pygame.math import Vector2
 import lighting
 import settings as S
 import system_config as C
-from entities import Geyser, Launcher, Shard
+from entities import ChargingPost, Geyser, Launcher, Shard
 from orbital import OrbitalSystem
 from particles import ParticleSystem
 from physics import GravityField
@@ -21,7 +21,7 @@ from rocks import RockSystem
 
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
-                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS):
+                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None):
         random.seed(seed)
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
         launchers = C.LAUNCHERS if launchers is None else launchers
@@ -89,9 +89,20 @@ class World:
                 alt = rng.uniform(16, 52)
                 self.shards.append(Shard(p, ang, alt))
 
+        # Postes de carga: uno junto a la aparición y otros repartidos (config).
+        self.chargers: list = []
+        chargers = C.CHARGING_POSTS if chargers is None else chargers
         start = self.by_name.get("TERRA") or next((p for p in self.planets if p.solid), self.planets[0])
         self.spawn_planet = start
         self.spawn_angle = self._dry_spawn_angle(start)
+        for name, count in chargers.items():
+            if name not in self.by_name:
+                continue
+            p = self.by_name[name]
+            first = self.spawn_angle + 45.0 / p.radius if p is start else 0.4
+            for i in range(count):
+                ang = self.dry_angle_near(p, first + math.tau * i / count)
+                self.chargers.append(ChargingPost(p, ang))
         self.time = 0.0
         self.inventory: dict[str, int] = {}
         self.discovered: set[str] = set()

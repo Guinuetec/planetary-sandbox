@@ -17,6 +17,7 @@ FAINT = (70, 64, 96)
 SHADOW = (8, 6, 16)
 ACCENT = (255, 196, 80)
 HEALTH_OK = (110, 220, 150)
+ENERGY = (110, 200, 255)
 HEALTH_MID = (255, 196, 80)
 HEALTH_LOW = (255, 90, 90)
 
@@ -28,8 +29,8 @@ STATE_LABEL = {
     "water": ("BAJO EL AGUA", (120, 190, 255)),
 }
 
-CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR/NADAR · CLIC IZQ. MANTENER: LANZAR ROCA · F+W/S",
-            "O ÓRBITAS · M MAPA · RUEDA ZOOM · CLIC DCHO.: MIRAR · C CÁMARA · G CAMPOS · H AYUDA · ESC PAUSA")
+CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR (OTRA VEZ EN EL AIRE: PROPULSORES) · E INTERACTUAR",
+            "CLIC IZQ. LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
 class HUD:
@@ -142,8 +143,14 @@ class HUD:
                 col_s = tuple(int(v * a) for v in ACCENT)
                 f.draw(c, self.banner_sub, (W // 2, 93), col_s, 1, SHADOW, "center")
 
+        # Indicación de interacción.
+        if info.get("prompt"):
+            self.draw_prompt(c, info["prompt"], H - (58 if self.show_help else 52))
+
         # Avisos.
         ty = H - 40 if not self.show_help else H - 46
+        if info.get("prompt"):
+            ty -= 14
         for text, color, life in reversed(self.toasts):
             k = min(1.0, life / 0.5)
             f.draw(c, text, (W // 2, ty), tuple(int(v * k) for v in color), 1, SHADOW, "center")
@@ -175,6 +182,28 @@ class HUD:
             sx = bx + bw * i // 4
             c.set_at((sx, y + 5), SHADOW)
         f.draw(c, f"{hp:.0f}", (bx + bw + 6, y), TEXT if k > 0.25 else HEALTH_LOW, 1, SHADOW)
+        if "battery" in info:
+            y += 11
+            b = info["battery"]
+            bcol = ENERGY if b > 0.2 else HEALTH_LOW
+            f.draw(c, "ENERGÍA", (x + 7, y), DIM, 1, SHADOW)
+            pygame.draw.rect(c, bcol, (x, y + 3, 3, 3))
+            pygame.draw.rect(c, SHADOW, (bx - 1, y + 1, bw + 2, 5))
+            pygame.draw.rect(c, FAINT, (bx - 1, y + 1, bw + 2, 5), 1)
+            if int(bw * b) > 0:
+                pygame.draw.rect(c, bcol, (bx, y + 2, int(bw * b), 3))
+            tag = "CARGANDO" if info.get("battery_charging") else f"{b * 100:.0f}%"
+            f.draw(c, tag, (bx + bw + 6, y), (120, 255, 180) if info.get("battery_charging") else DIM, 1, SHADOW)
+
+    def draw_prompt(self, c: pygame.Surface, text: str, y: int) -> None:
+        f = self.font
+        W = c.get_width()
+        w = f.measure(text, 1)
+        r = pygame.Rect(0, 0, w + 14, 13)
+        r.center = (W // 2, y + 4)
+        pygame.draw.rect(c, SHADOW, r)
+        pygame.draw.rect(c, ACCENT, r, 1)
+        f.draw(c, text, (W // 2, y), ACCENT, 1, SHADOW, "center")
 
     def draw_overlays(self, c: pygame.Surface, info: dict, t: float) -> None:
         """Feedback de daño (bordes rojos) y calor estelar (bordes anaranjados + aviso)."""

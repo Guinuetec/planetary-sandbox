@@ -117,3 +117,7 @@ SHARDS_PER_BODY = {
     "CENIZA": 2, "ÁMBAR": 2, "NIDO": 3, "LUMEN": 2, "GLACIAR": 2, "BRASA": 2,
     "PERLA": 1, "ESQUIRLA": 1, "BRUMA": 2, "GUIJARRO": 1,
 }
+
+# Postes de carga para el cable del robot (cuerpo: cantidad). Las estaciones
+# comerciales también tienen enchufe. Los mundos remotos no tienen ninguno.
+CHARGING_POSTS = {"TERRA": 3, "VERDANT": 2, "TITAN": 2, "CRYON": 1, "IGNIS": 1}

@@ -114,3 +114,14 @@ HEALTH_REGEN_DELAY = 3.0    # s sin daño antes de regenerar
 LAVA_DAMAGE = 18.0          # por contacto con lava (además del rebote)
 RESPAWN_INVULNERABLE = 2.0  # s de invulnerabilidad tras reaparecer
 DEATH_DELAY = 1.6           # s de pantalla de "sistemas críticos" antes de reaparecer
+
+# --- Robot: batería, propulsores y cable --------------------------------------
+BATTERY_CAPACITY = 100.0
+SPRINT_DRAIN = 2.0          # energía/s al correr
+JET_THRUST = 980.0          # u/s² de los propulsores (supera la gravedad de superficie)
+JET_DRAIN = 22.0            # energía/s con los propulsores encendidos
+JET_MAX_SPEED = 260.0       # velocidad relativa máxima que pueden imprimir los propulsores
+SOLAR_RECHARGE = 0.6        # energía/s con luz solar de referencia (nunca te deja tirado)
+CABLE_RECHARGE = 25.0       # energía/s enchufado a un punto de carga
+CABLE_HEAL = 8.0            # salud/s enchufado
+CHARGE_REACH = 16.0         # distancia máxima para enchufar el cable (u)

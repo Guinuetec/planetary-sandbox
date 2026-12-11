@@ -8,6 +8,7 @@ from pygame.math import Vector2
 
 import settings as S
 from camera import Camera
+from controls import Bindings
 from health import environment_damage, star_heat
 from hud import HUD
 from input_state import InputState
@@ -16,11 +17,6 @@ from renderer import Renderer
 from rocks import Predictor
 from world import World
 
-LEFT_KEYS = (pygame.K_a, pygame.K_LEFT)
-RIGHT_KEYS = (pygame.K_d, pygame.K_RIGHT)
-SPRINT_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT)
-AIM_UP_KEYS = (pygame.K_w, pygame.K_UP)
-AIM_DOWN_KEYS = (pygame.K_s, pygame.K_DOWN)
 AIM_RATE = 1.8                      # rad/s al ajustar la puntería con W/S
 MAP_ZOOM = 0.075                    # zoom de la vista de mapa (M)
 
@@ -50,6 +46,7 @@ class Game:
         self.canvas = pygame.Surface((S.CANVAS_W, S.CANVAS_H))
         self.clock = pygame.time.Clock()
         self.hud = HUD()
+        self.bindings = Bindings()
 
         self.world = world or World(progress=lambda name, i, n: self._loading(f"GENERANDO {name}", i, n * 2))
         self.player = Player()
@@ -113,43 +110,46 @@ class Game:
             self.running = False
         elif e.type == pygame.KEYDOWN:
             self.held.add(e.key)
+            act = self.bindings.action_for(e.key)
             if e.key == pygame.K_ESCAPE:
                 self.paused = not self.paused
                 self.charging = False
             elif self.paused and e.key == pygame.K_q:
                 self.running = False
-            elif e.key == pygame.K_r:
+            elif act == "respawn":
                 self.respawn()
                 self.paused = False
-            elif e.key == pygame.K_c:
+            elif act == "camera":
                 self.camera.rotate_with_player = not self.camera.rotate_with_player
                 self.hud.toast("CÁMARA " + ("ROTATIVA" if self.camera.rotate_with_player else "FIJA (NORTE ARRIBA)"),
                                (180, 200, 255))
             elif self.paused:
                 pass
-            elif e.key == pygame.K_SPACE:
+            elif act == "jump":
                 self.jump_pressed = True
-            elif e.key == pygame.K_f:
+            elif act == "throw":
                 self.start_charge(mouse=False)
-            elif e.key == pygame.K_g:
+            elif act == "interact":
+                self.interact()
+            elif act == "fields":
                 self.renderer.show_fields = not self.renderer.show_fields
-            elif e.key == pygame.K_o:
+            elif act == "orbits":
                 self.renderer.show_orbits = not self.renderer.show_orbits
                 self.hud.toast("VISTA ORBITAL " + ("ACTIVADA" if self.renderer.show_orbits else "DESACTIVADA"),
                                (140, 220, 255))
-            elif e.key == pygame.K_m:
+            elif act == "map":
                 self.toggle_map()
-            elif e.key == pygame.K_h:
+            elif act == "help":
                 self.hud.show_help = not self.hud.show_help
-            elif e.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
+            elif act == "zoom_in":
                 self.camera.zoom_by(1)
-            elif e.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+            elif act == "zoom_out":
                 self.camera.zoom_by(-1)
-            elif e.key == pygame.K_0:
+            elif act == "zoom_reset":
                 self.camera.reset_view()
         elif e.type == pygame.KEYUP:
             self.held.discard(e.key)
-            if e.key == pygame.K_f and self.charging and not self.aim_mouse:
+            if self.bindings.matches("throw", e.key) and self.charging and not self.aim_mouse:
                 self.release_throw()
         elif e.type == pygame.MOUSEWHEEL:
             self.camera.zoom_by(e.y)
@@ -177,15 +177,63 @@ class Game:
             self.charging = False
 
     def build_input(self) -> InputState:
+        b, h = self.bindings, self.held
         inp = InputState(
-            left=any(k in self.held for k in LEFT_KEYS),
-            right=any(k in self.held for k in RIGHT_KEYS),
-            jump_held=pygame.K_SPACE in self.held,
+            left=b.held("left", h),
+            right=b.held("right", h),
+            jump_held=b.held("jump", h),
             jump_pressed=self.jump_pressed,
-            sprint=any(k in self.held for k in SPRINT_KEYS),
+            sprint=b.held("sprint", h),
         )
         self.jump_pressed = False
         return inp
+
+    # ------------------------------------------------------------------
+    # Interacción (E): cable de carga
+    # ------------------------------------------------------------------
+    def nearest_charger(self):
+        p = self.player
+        best, best_d = None, S.CHARGE_REACH
+        for ch in self.world.chargers:
+            if p.planet is not None and ch.planet is not p.planet:
+                continue
+            d = (ch.socket_pos() - p.body_center).length()
+            if d < best_d:
+                best, best_d = ch, d
+        return best
+
+    def interact(self) -> str | None:
+        """Acción contextual. Devuelve qué se ha hecho (útil para pruebas)."""
+        p = self.player
+        if p.cable.connected:
+            self._unplug()
+            self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
+            return "unplug"
+        ch = self.nearest_charger()
+        if ch is not None:
+            p.cable.connect(ch)
+            ch.in_use = True
+            self.world.particles.burst(ch.socket_pos(), ch.normal(), 8, 40, (120, 255, 200), spread=1.2, life=0.3)
+            self.hud.toast("CABLE CONECTADO · CARGANDO", (120, 255, 180))
+            return "plug"
+        return None
+
+    def _unplug(self) -> None:
+        p = self.player
+        if p.cable.socket is not None:
+            p.cable.socket.in_use = False
+        p.cable.disconnect()
+        for ch in self.world.chargers:
+            ch.in_use = False
+
+    def interaction_prompt(self) -> str:
+        p = self.player
+        key = self.bindings.label("interact")
+        if p.cable.connected:
+            return f"{key} DESCONECTAR CABLE"
+        if self.nearest_charger() is not None:
+            return f"{key} CONECTAR CABLE DE CARGA"
+        return ""
 
     def toggle_map(self) -> None:
         self.map_view = not self.map_view
@@ -255,6 +303,7 @@ class Game:
         else:
             planet = self.player.last_planet or self.world.spawn_planet
             ang = self.world.dry_angle_near(planet, -math.pi / 2 - planet.spin_angle)
+        self._unplug()
         self.player.spawn_on(planet, ang)
         self.charging = False
         self.hud.toast("DE VUELTA EN " + planet.name, (180, 200, 255))
@@ -292,8 +341,8 @@ class Game:
         if self.charging:
             self.charge += dt
             if not self.aim_mouse:
-                up = any(k in self.held for k in AIM_UP_KEYS)
-                down = any(k in self.held for k in AIM_DOWN_KEYS)
+                up = self.bindings.held("aim_up", self.held)
+                down = self.bindings.held("aim_down", self.held)
                 self.aim_elev = max(-1.2, min(math.pi - 0.2, self.aim_elev + (up - down) * AIM_RATE * dt))
 
         if not p.grounded and self.death_timer <= 0.0:
@@ -408,6 +457,17 @@ class Game:
                 w.particles.burst(p.pos, -p.up, 4, 30, (190, 230, 255), spread=1.0, life=0.4)
             elif kind == "star":
                 self.die("star")
+            elif kind == "unplug":
+                for ch in w.chargers:
+                    ch.in_use = False
+                w.particles.burst(p.cable.points[-1], p.up, 6, 50, (255, 230, 140), spread=1.5, life=0.25)
+                self.hud.toast("EL CABLE SE HA SOLTADO", (255, 200, 120))
+            elif kind == "jet":
+                if int(p.time * 60) % 2 == 0:
+                    for i in (0, 1):
+                        ft = p.rig.skeleton().feet[i]
+                        w.particles.burst(p.world_point(ft.x, ft.y), -p.up, 1, 90, (255, 190, 90),
+                                          spread=0.35, life=0.3, fade_color=(120, 40, 30))
             elif kind == "gas":
                 self.hud.toast(f"{ev[1].name} NO TIENE SUPERFICIE", (240, 200, 170))
                 self.respawn()
@@ -524,6 +584,9 @@ class Game:
             "damage_flash": p.health.flash,
             "heat": self.heat,
             "dead": self.death_timer > 0.0,
+            "battery": p.battery.fraction,
+            "battery_charging": p.battery.charging,
+            "prompt": self.interaction_prompt(),
         }
 
     def frame(self, real_dt: float) -> None:
