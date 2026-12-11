@@ -1,0 +1,16 @@
+"""Estado de entrada desacoplado de pygame (facilita pruebas y repeticiones)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass
+class InputState:
+    left: bool = False
+    right: bool = False
+    jump_held: bool = False
+    jump_pressed: bool = False   # flanco de bajada: solo un frame
+
+    @property
+    def move(self) -> int:
+        return int(self.right) - int(self.left)
