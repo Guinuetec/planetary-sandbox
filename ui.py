@@ -662,17 +662,23 @@ OPTION_ROWS = {
     "show_fps": ("CONTADOR DE FPS", "bool", None),
     "gas_fx": ("EFECTOS DEL GIGANTE GASEOSO", "int", (0, 2)),
     "belt_density": ("DENSIDAD DEL CINTURÓN", "int", (0, 2)),
+    "shadows": ("SOMBRAS PROYECTADAS", "bool", None),
+    "ambient": ("PARTÍCULAS AMBIENTALES Y VIENTO", "int", (0, 2)),
+    "perf_overlay": ("INFORMACIÓN DE RENDIMIENTO (F3)", "bool", None),
     "master": ("VOLUMEN GENERAL", "vol", None),
     "sfx": ("EFECTOS", "vol", None),
     "music": ("MÚSICA", "vol", None),
     "mute": ("SILENCIAR TODO", "bool", None),
     "camera_rotate": ("CÁMARA ROTATIVA (GIRA CON EL ROBOT)", "bool", None),
     "show_help": ("AYUDA EN PANTALLA", "bool", None),
+    "screen_shake": ("TEMBLOR DE CÁMARA", "bool", None),
+    "ui_anim": ("TRANSICIONES DE MENÚ", "bool", None),
 }
 SETTINGS_TABS = (
-    ("GRÁFICOS", ("scale", "fullscreen", "fps_cap", "show_fps", "gas_fx", "belt_density")),
+    ("GRÁFICOS", ("scale", "fullscreen", "fps_cap", "show_fps", "gas_fx", "belt_density", "shadows", "ambient",
+                  "perf_overlay")),
     ("AUDIO", ("master", "sfx", "music", "mute")),
-    ("JUEGO", ("camera_rotate", "show_help")),
+    ("JUEGO", ("camera_rotate", "show_help", "screen_shake", "ui_anim")),
     ("CONTROLES", None),
 )
 
@@ -713,6 +719,8 @@ class SettingsUI(Panel):
             return GAS_FX_NAMES[v]
         if key == "belt_density":
             return LEVEL_NAMES[v]
+        if key == "ambient":
+            return ("NO", "POCAS", "MUCHAS")[v]
         return str(v)
 
     def change(self, key: str, delta: int, wrap: bool = False) -> None:

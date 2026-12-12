@@ -102,6 +102,7 @@ siempre las teclas asignadas en ese momento.
 | **C** | Cámara rotativa (gira con el robot) o fija |
 | **G** | Mostrar los campos de gravedad |
 | **H** | Mostrar u ocultar la ayuda de controles |
+| **F3** | Información de rendimiento (tiempos por frame, partículas, sombras) |
 | **R** | Volver al último lugar seguro |
 | **ESC** | Pausa. En pausa: **S** abre Ajustes y **Q** sale |
 
@@ -246,7 +247,20 @@ Toda la música y los efectos se **sintetizan al arrancar** (NumPy):
 - pasos sincronizados con la animación, salto, aterrizaje, propulsores, motor de la nave, rayos y truenos, comercio, menús, daño y más;
 - seis pistas generativas (superficie, espacio, gigante gaseoso, estación, sistema exterior, peligro) que cambian con **fundido cruzado** según dónde estás.
 
+- sonido ambiental según el bioma (viento en la nieve, el desierto o la ceniza; retumbar de la lava).
+
 Si el sistema no tiene audio, el juego funciona igual, sin sonido.
+
+### Efectos visuales
+
+![Nieve en Cryon](docs/screenshots/cryon_snow.png)
+
+- **Sombras** tramadas de la vegetación, las estaciones, las naves y el robot, proyectadas en sentido contrario al Sol (alargadas al amanecer y al atardecer, sin sombra de noche).
+- **Partículas ambientales** según la región: nieve, ceniza y brasas, polvo, esporas, destellos.
+- La vegetación alta se mece con el viento en los planetas con atmósfera.
+- **Temblor de cámara** en aterrizajes duros, rayos, despegues cercanos, choques y muerte.
+- Los menús se abren con una transición corta.
+- Al empezar un descenso en NIMBUS la cámara se aleja para que se vea la cima de nubes.
 
 ### Ajustes
 
@@ -254,9 +268,9 @@ ESC → **S**. Los cambios se aplican al momento y se guardan al cerrar.
 
 ![Ajustes](docs/screenshots/settings.png)
 
-- **Gráficos**: escala de ventana (×1–×4), pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, efectos del gigante gaseoso (sin velo / velo / velo + bandas) y densidad del cinturón.
+- **Gráficos**: escala de ventana (×1–×4), pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, información de rendimiento, efectos del gigante gaseoso (sin velo / velo / velo + bandas), densidad del cinturón, sombras y partículas ambientales (no / pocas / muchas).
 - **Audio**: volumen general, efectos, música y silenciar.
-- **Juego**: cámara rotativa y ayuda en pantalla.
+- **Juego**: cámara rotativa, ayuda en pantalla, temblor de cámara y transiciones de menú.
 - **Controles**: reasignar cualquier acción o restaurar las teclas predeterminadas.
 
 ## Cómo funciona
@@ -289,6 +303,7 @@ lighting.py       Iluminación de cada cuerpo según el Sol
 world.py          Construcción y actualización del sistema
 entities.py       Géiseres, lanzaderas (heredadas, sin uso) y fragmentos
 particles.py      Partículas
+fx.py             Sombras, partículas ambientales y temblor de cámara
 audio.py          Síntesis de efectos y música, AudioManager
 
 renderer.py       Orquesta el dibujo de todo
@@ -327,7 +342,7 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 162 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 171 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
@@ -339,12 +354,11 @@ ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
 - **Pantalla completa sin probar en un monitor real.** Con el controlador `dummy` se activa sin errores; si falla, el juego vuelve a ventana y avisa.
 - **Audio sin escuchar.** Se ha comprobado que los sonidos se generan y se reproducen en sus canales, pero no se han escuchado: la mezcla puede necesitar ajustes.
 - **Rendimiento** (Linux sin ventana, sin GPU, a 640×360):
-  - unos 22 ms por frame en la superficie de Terra;
+  - 10–15 ms por frame en la superficie (Terra, Verdant, Umbra, Cryon) con todos los efectos; 10–12 ms con los efectos bajos;
   - 7–12 ms en vuelo y en el gigante gaseoso;
   - 10–17 ms cerca de los planetas exteriores.
 
-  En equipos lentos, baja la densidad del cinturón y los efectos del gas en Ajustes.
-- **Al empezar un descenso en NIMBUS** la nave está por encima de las nubes y el planeta queda fuera de la pantalla hasta bajar un poco.
+  En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
 - **La posición de la nave no se guarda**: al iniciar, la nave activa espera en PUERTO ALBA.
 - Las rocas del cinturón son decorativas (sin colisión) y las rocas lanzadas no chocan entre sí.
 - Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.

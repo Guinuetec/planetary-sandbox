@@ -23,6 +23,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
 | 8 | `3dc6b46` | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
 | 9 | `9710a84` | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
+| 10 | (pendiente de commit) | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -116,9 +117,32 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas nuevas** en `tests/test_outer.py` (2): ningún líquido queda por encima de su orilla seca ni hay tierra seca bajo el nivel del mar; las estaciones, sus plataformas y la aparición están en seco.
 - La aparición en Terra cambió de sitio, porque ahora la estación está en tierra firme. Las pruebas de caminar, lado diurno y caída siguen pasando.
 
+### Etapa 10: pulido visual y sensación de juego (hecha)
+
+- **Rendimiento primero**: `large_render.LargeBodyVisual.draw` calcula cada capa (suelo, banda de superficie, cielo) solo sobre los píxeles que la necesitan. Comprobado píxel a píxel contra la versión anterior en 162 escenas: 0 píxeles distintos, 4,65 → 3,34 ms de media (~28 % más rápido).
+- **`fx.py`** (nuevo):
+  - `ShadowCaster`: sombras tramadas (Bayer 2×2) a lo largo de la superficie, en sentido contrario al Sol; más largas con el Sol bajo, ninguna de noche. Proyectan sombra la vegetación alta (hasta 48), las estaciones, las naves posadas y el robot.
+  - `Ambient`: partículas por región o bioma (nieve, brasas, polvo, esporas, brillo, destellos). Niveles 0/55/130; solo con zoom ≥ 0,45; nada en el Sol ni en el gas.
+  - `Shake`: temblor por "trauma" (decae 1,6/s, desplazamiento = trauma² · 5 px). Se activa con aterrizajes duros, lava, rayos, despegues y aterrizajes cercanos, muerte, choques orbitales y truenos cercanos.
+- **Viento**: la vegetación alta se mece en planetas con atmósfera (`planet_render`, desactivado con las partículas a 0).
+- **Cámara del descenso en NIMBUS**: con profundidad < 60 el zoom se reduce (mínimo 0,45) para que la cima de nubes quede en pantalla. A −170 u el zoom es 0,63; en la cima, el normal.
+- **UI**: transición de 0,2 s al abrir menús; recuadro de rendimiento con F3 (tiempos de simulación y dibujo, partículas, sombras).
+- **Sonido ambiental**: viento según el bioma y retumbar cerca de la lava.
+- **Ajustes nuevos** (`options.py`, guardados): sombras, partículas ambientales (NO/POCAS/MUCHAS), información de rendimiento, temblor de cámara, transiciones de menú. Acción reasignable `perf` (F3).
+- **No hay** posprocesado de pantalla completa: todos los efectos se dibujan con la misma paleta y tramado.
+- **Rendimiento medido** (mediana ms/frame, Linux sin ventana, 640×360):
+
+  | Ajustes | TERRA | VERDANT | UMBRA | CRYON |
+  |---|---|---|---|---|
+  | Bajos (sin gas, sin cinturón, sin sombras ni partículas) | 11,5 | 10,5 | 10,7 | 9,8 |
+  | Altos | 13,9 | 14,7 | 11,0 | 10,3 |
+
+- **Pruebas**: `tests/test_fx.py` (9): estilos, partículas y niveles, sombras de día y de noche y su dirección, temblor, ajustes aplicados, temblor al aterrizar fuerte, zoom del descenso, transición de menú y recuadro de rendimiento, sonido de viento.
+- **Capturas**: `docs/screenshots/surface.png` renovada y `docs/screenshots/cryon_snow.png` nueva.
+
 ## Estado actual
 
-- Etapas 1–9 terminadas. 162 pruebas pasan (~2,9 min).
+- Etapas 1–10 terminadas. 171 pruebas pasan (~3 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -128,15 +152,18 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 7 | Audio: `audio.py`, un AudioManager centralizado con efectos sintetizados con NumPy y música generativa por entorno con fundidos. Funciona sin mezclador. Solo audio original o procedural | hecha |
 | 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | hecha |
 | 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | hecha |
-| 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | pendiente |
-| 11–14 | Sin definir en la documentación anterior. Antes de empezarlas se definirán a partir de lo pendiente (ver "Problemas conocidos") y se anotarán aquí | pendiente |
+| 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | hecha |
+| 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | pendiente |
+| 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | pendiente |
+| 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | pendiente |
+| 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
 | 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 162 pruebas.
-2. Etapa 10: pulido visual y sensación de juego (ver tabla). Incluir la cámara al empezar un descenso en NIMBUS (el planeta queda fuera de la pantalla).
-3. Después, definir las etapas 11–14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 171 pruebas.
+2. Etapa 11: persistencia de la partida (ver tabla).
+3. Después, etapas 12–14 en orden.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
@@ -144,13 +171,13 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Windows sin probar**.
 - **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
-- **Rendimiento en superficie**: en la superficie de Terra la mediana es de unos 22 ms por frame (Linux sin ventana, sin GPU). Ya era así antes del audio; se revisará en la Etapa 10.
-- **Descenso en NIMBUS**: al empezar, la nave está 170 u sobre las nubes y con el zoom normal el planeta queda fuera de la pantalla. Es para la cámara de la Etapa 10.
-- **Posición de la nave no persistente**: al iniciar, la nave activa aparece en la plataforma de PUERTO ALBA (Terra).
+- **Rendimiento en superficie**: 10–15 ms por frame (ver Etapa 10). Los 22 ms anteriores se midieron en la aparición antigua y no son comparables.
+- **Posición de la nave no persistente**: al iniciar, la nave activa aparece en la plataforma de PUERTO ALBA (Terra). Etapa 11.
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
 - **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
-- **Rocas del cinturón decorativas**: sin colisión.
+- **Rocas del cinturón decorativas**: sin colisión. Etapa 12.
+- **Mapa**: la vista de mapa solo se aleja alrededor del planeta actual. Etapa 13.
 - **Gigante gaseoso**:
   - el robot a pie no puede recoger minerales sólidos dentro del gas (no hay);
   - las tormentas solo existen en su capa;

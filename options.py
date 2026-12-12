@@ -27,6 +27,9 @@ class Options:
     show_fps: bool = True
     gas_fx: int = S.GAS_FX_QUALITY    # 0..2
     belt_density: int = 2             # 0 baja · 1 media · 2 alta
+    shadows: bool = True              # sombras proyectadas por el Sol
+    ambient: int = 2                  # partículas ambientales y balanceo: 0 no · 1 pocas · 2 muchas
+    perf_overlay: bool = False        # información de rendimiento (F3)
     # Audio
     master: float = 0.8
     sfx: float = 0.8
@@ -35,6 +38,8 @@ class Options:
     # Juego
     camera_rotate: bool = True
     show_help: bool = True
+    screen_shake: bool = True
+    ui_anim: bool = True              # transición al abrir menús
 
     # ------------------------------------------------------------------
     @classmethod
@@ -65,6 +70,7 @@ class Options:
             self.fps_cap = S.FPS_CAP
         self.gas_fx = max(0, min(2, self.gas_fx))
         self.belt_density = max(0, min(len(BELT_LEVELS) - 1, self.belt_density))
+        self.ambient = max(0, min(2, self.ambient))
         for k in ("master", "sfx", "music"):
             setattr(self, k, round(max(0.0, min(1.0, getattr(self, k))), 2))
 

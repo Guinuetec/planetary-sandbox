@@ -300,6 +300,12 @@ class Planet:
             return self.biome.subtitle
         return self.large.region_names[self._region[self._index(local_angle)]]
 
+    def region_key_at(self, local_angle: float) -> str:
+        """Clave de la región (planetas grandes) o del bioma (cuerpos pequeños)."""
+        if self.large is None:
+            return self.biome.key
+        return self.large.recipe.regions[self._region[self._index(local_angle)]][0]
+
     def surface_ramp_at(self, local_angle: float) -> list:
         if self.large is None:
             return self.biome.crust

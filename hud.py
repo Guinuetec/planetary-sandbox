@@ -54,6 +54,7 @@ class HUD:
         self.toasts: list[list] = []
         self.show_help = True
         self.show_fps = True
+        self.show_perf = False
         self.bindings = None              # teclas actuales (Game las asigna)
         self.help_timer = 0.0
         self._dither = None
@@ -284,6 +285,28 @@ class HUD:
         verb = "HACIA" if ship["flying"] else "EN"
         text = f"{ship['name']} · {ship['state']} {verb} {where}" if where else f"{ship['name']} · {ship['state']}"
         f.draw(c, text, (x + 7, y + 10), col if ship["boarded"] else DIM, 1, SHADOW)
+
+    def draw_perf(self, c: pygame.Surface, pf: dict) -> None:
+        """Información de rendimiento (F3): tiempos medios por frame y carga de efectos."""
+        f = self.font
+        lines = [
+            f"FPS {pf['fps']:.0f} · FRAME {pf['frame']:.1f} MS",
+            f"SIMULACIÓN {pf['sim']:.1f} MS · DIBUJO {pf['render']:.1f} MS",
+            f"PARTÍCULAS {pf['particles']} · AMBIENTE {pf['ambient']} · SOMBRAS {pf['shadows']}",
+            f"ROCAS {pf['rocks']} · CINTURÓN {pf['belt']} · ZOOM {pf['zoom']:.2f}",
+            pf["quality"],
+        ]
+        w = max(f.measure(t) for t in lines) + 12
+        x, y = 10, 262
+        box = pygame.Surface((w, len(lines) * 10 + 8), pygame.SRCALPHA)
+        box.fill((4, 3, 12, 190))
+        c.blit(box, (x - 4, y - 4))
+        pygame.draw.rect(c, FAINT, (x - 4, y - 4, w, len(lines) * 10 + 8), 1)
+        for i, t in enumerate(lines):
+            col = TEXT if i == 0 else DIM
+            if i == 0 and pf["frame"] > 16.7:
+                col = (255, 200, 90)
+            f.draw(c, t, (x + 2, y + i * 10), col, 1, SHADOW)
 
     def draw_prompt(self, c: pygame.Surface, text: str, y: int) -> None:
         f = self.font

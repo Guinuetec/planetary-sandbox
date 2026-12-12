@@ -16,6 +16,8 @@ from ship_designs import SHIPS
 from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
 from ui import InventoryUI, NavigationUI, SettingsUI, StationUI
 import options as opt
+import time
+from fx import Shake
 from belt import Belt
 from health import environment_damage, star_heat
 from hud import HUD
@@ -46,6 +48,9 @@ DEATH_TEXT = {
 }
 
 
+# Nivel del bucle de viento según el ambiente del bioma (Etapa 10).
+AMBIENT_WIND = {"snow": 0.3, "dust": 0.25, "ember": 0.15, "spore": 0.12, "glow": 0.1, "glint": 0.12}
+
 ROCK_SOUNDS = {
     "shatter": ("impact", 1.0),
     "land": ("impact", 0.35),
@@ -71,6 +76,10 @@ class Game:
         self.hud = HUD()
         self.audio = AudioManager(enabled=S.AUDIO_ENABLED)
         self._step_phase = 0.0
+        self.shake = Shake()
+        self.ui_age = 1.0
+        self.perf = {"sim": 0.0, "render": 0.0, "frame": 0.0}
+        self._veil = None
         self._damage_sound = 0.0
         self.bindings = Bindings(saved_keys)
         self.hud.bindings = self.bindings
@@ -163,6 +172,13 @@ class Game:
         self.camera.rotate_with_player = o.camera_rotate
         self.hud.show_help = o.show_help
         self.hud.show_fps = o.show_fps
+        self.hud.show_perf = o.perf_overlay
+        self.renderer.shadows_on = o.shadows
+        self.renderer.ambient.level = o.ambient
+        self.renderer.planets.wind = o.ambient > 0
+        self.shake.enabled = o.screen_shake
+        if not o.screen_shake:
+            self.shake.trauma = 0.0
         return warn
 
     def save_options(self) -> bool:
@@ -242,6 +258,9 @@ class Game:
                     self.open_ui(NavigationUI(self))
                 else:
                     self.toggle_map()
+            elif act == "perf":
+                self.options.perf_overlay = not self.options.perf_overlay
+                self.hud.show_perf = self.options.perf_overlay
             elif act == "help":
                 self.hud.show_help = not self.hud.show_help
                 self.options.show_help = self.hud.show_help
@@ -315,6 +334,7 @@ class Game:
 
     def open_ui(self, panel) -> None:
         self.ui = panel
+        self.ui_age = 0.0
         self.sfx("ui_open")
         self.held.clear()
         self.charging = False
@@ -520,6 +540,7 @@ class Game:
                 cause = "lightning" if strike / dt > dps * 0.5 else cause
                 self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
                 self.sfx("damage", sh.pos)
+                self.shake.add(0.45)
                 w.particles.burst(sh.pos, sh.up, 18, 120, (255, 250, 200), spread=math.pi, life=0.3)
             got = gi.collect(sh.pos, S.GAS_POCKET_REACH)
             if got:
@@ -555,6 +576,8 @@ class Game:
         for ev, body in sh.pop_events():
             if ev == "takeoff":
                 self.sfx("takeoff", sh.pos)
+                if self.boarded or (sh.pos - self.player.pos).length() < 300:
+                    self.shake.add(0.3)
                 n = body.radial(sh.angle)
                 w.particles.burst(body.surface_point(sh.angle), n, 24, 80, body.biome.atmosphere,
                                   spread=1.4, life=0.8, fade_color=(40, 40, 50))
@@ -572,6 +595,8 @@ class Game:
                     self.hud.toast("APROXIMACIÓN A " + body.name, (255, 214, 110))
             elif ev == "landed":
                 self.sfx("land", sh.pos)
+                if self.boarded or (sh.pos - self.player.pos).length() < 300:
+                    self.shake.add(0.25)
                 n = body.radial(sh.angle)
                 w.particles.burst(body.surface_point(sh.angle), n, 30, 70, body.biome.atmosphere,
                                   spread=1.5, life=0.9, fade_color=(40, 40, 50))
@@ -750,6 +775,7 @@ class Game:
                 if strike > 0:
                     p.health.damage(strike, "lightning")
                     self.sfx("damage", p.pos)
+                    self.shake.add(0.45)
                     self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
                 got = gi.collect(p.body_center, S.GAS_POCKET_REACH)
                 if got:
@@ -796,6 +822,7 @@ class Game:
         self.deaths += 1
         self.charging = False
         self.sfx("death")
+        self.shake.add(0.5)
         self.world.particles.burst(p.body_center, p.up, 30, 140, (255, 150, 90), spread=math.pi,
                                    life=0.9, fade_color=(60, 20, 20))
         self.hud.announce("SISTEMAS CRÍTICOS", DEATH_TEXT.get(cause, "UNIDAD DESTRUIDA") + " · REINICIANDO")
@@ -872,6 +899,8 @@ class Game:
                 d = (where - focus).length()
                 if d < S.THUNDER_RANGE:
                     self.audio.play("thunder", 1.0 - 0.8 * d / S.THUNDER_RANGE)
+                    if d < 300:
+                        self.shake.add(0.15)
 
     def audio_environment(self) -> str:
         """Música según dónde está el jugador."""
@@ -907,8 +936,16 @@ class Game:
             dive = self.dive_status()
             if dive is not None:
                 wind = 0.3 + 0.5 * min(1.0, max(0.0, dive["depth"]) / S.GAS_CRUSH_DEPTH) + (0.2 if dive["storm"] else 0.0)
+        heat = min(1.0, self.heat) * 0.8 if active else 0.0
+        if active and not self.boarded and p.planet is not None:
+            # Sonido ambiental del bioma: viento en mundos con atmósfera, rumor de la lava.
+            style = self.renderer.ambient.style
+            if p.planet.atm_density > 0 or style is not None:
+                wind = max(wind, AMBIENT_WIND.get(style, 0.08))
+            if style == "ember":
+                heat = max(heat, 0.25)
         a.loop("wind", wind)
-        a.loop("heat", min(1.0, self.heat) * 0.8 if active else 0.0)
+        a.loop("heat", heat)
 
     def collect(self, planet, res) -> int:
         """Recoge un yacimiento; devuelve las unidades guardadas (0 si el inventario está lleno)."""
@@ -942,6 +979,8 @@ class Game:
             if kind == "land":
                 planet, impact, first = ev[1], ev[2], ev[3]
                 self.sfx("land", p.pos, min(1.0, 0.3 + impact / 220))
+                if impact > 260:
+                    self.shake.add(min(0.45, 0.12 + (impact - 260) / 700))
                 n = planet.surface_normal(p.local_angle)
                 ramp = planet.surface_ramp_at(p.local_angle)
                 count = int(min(20, 4 + impact / 30))
@@ -964,6 +1003,7 @@ class Game:
                 self.hud.announce(planet.name, planet.biome.subtitle)
             elif kind == "lava":
                 self.sfx("sizzle", p.pos)
+                self.shake.add(0.3)
                 w.particles.burst(p.pos, p.up, 22, 120, (255, 170, 60), spread=0.9, life=0.6,
                                   fade_color=(90, 20, 10))
                 p.health.damage(S.LAVA_DAMAGE, "lava")
@@ -1022,6 +1062,7 @@ class Game:
             pa, pb = w.planets[a], w.planets[b]
             pv = Vector2(float(pt[0]), float(pt[1]))
             self.sfx("impact", pv)
+            self.shake.add(0.4)
             w.particles.burst(pv, (pv - pb.center).normalize(), 30, 60 + speed * 0.3, (230, 210, 180),
                               spread=math.pi, life=1.0, fade_color=(60, 50, 50))
             if speed > 20:
@@ -1069,6 +1110,17 @@ class Game:
         return pts
 
     # ------------------------------------------------------------------
+    def perf_info(self) -> dict:
+        r = self.renderer
+        o = self.options
+        return {"fps": self.fps, "frame": self.perf["frame"], "sim": self.perf["sim"],
+                "render": self.perf["render"], "particles": len(self.world.particles.items),
+                "ambient": r.ambient_drawn, "shadows": r.shadow.drawn,
+                "belt": getattr(r, "belt_drawn", 0) or 0, "rocks": int((self.world.rocks.state != 0).sum()),
+                "zoom": self.camera.zoom,
+                "quality": f"GAS {o.gas_fx} · CINTURÓN {o.belt_density} · SOMBRAS {'SÍ' if o.shadows else 'NO'} · "
+                           f"AMBIENTE {o.ambient}"}
+
     def hud_info(self) -> dict:
         p = self.player
         g = p.gravity
@@ -1143,6 +1195,7 @@ class Game:
 
     def frame(self, real_dt: float) -> None:
         """Avanza un frame completo: eventos ya procesados, simula y dibuja."""
+        t_start = time.perf_counter()
         real_dt = min(real_dt, S.MAX_FRAME_DT)
         self.autosave_timer -= real_dt
         if self.autosave_timer <= 0:
@@ -1152,6 +1205,7 @@ class Game:
             self.close_ui()
         if self.ui is not None:
             self.ui.update(real_dt)
+            self.ui_age += real_dt
             alpha = 1.0
         elif not self.paused:
             self.accumulator += real_dt
@@ -1168,6 +1222,10 @@ class Game:
                 saved = self.camera.base_zoom
                 if cruise:
                     self.camera.base_zoom = min(saved, S.SHIP_CRUISE_ZOOM)
+                elif sh.diving and sh.depth < 60:
+                    # Sobre las nubes: alejar la cámara para que se vea la cima de NIMBUS.
+                    fit = (S.CANVAS_H * 0.5 - 30) / (70.0 - sh.depth)
+                    self.camera.base_zoom = min(saved, max(0.45, fit))
                 self.camera.update(real_dt, pos, ang, sh.vel * 0.3, sh.flying)
                 self.camera.base_zoom = saved
             else:
@@ -1175,12 +1233,66 @@ class Game:
                 self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
             self.update_predictions(real_dt)
             self.hud.update(real_dt)
+            self.shake.update(real_dt)
+            self._update_ambient(real_dt)
         else:
             alpha = 1.0
         self.update_audio(real_dt)
+        t_sim = time.perf_counter()
         self.render(alpha)
+        t_end = time.perf_counter()
+        k = 0.1
+        pf = self.perf
+        pf["sim"] += ((t_sim - t_start) * 1000 - pf["sim"]) * k
+        pf["render"] += ((t_end - t_sim) * 1000 - pf["render"]) * k
+        pf["frame"] += ((t_end - t_start) * 1000 - pf["frame"]) * k
+
+    def _update_ambient(self, dt: float) -> None:
+        """Partículas ambientales del bioma bajo la cámara (a pie o con la nave cerca del suelo)."""
+        sh, p = self.ship, self.player
+        if self.boarded:
+            planet = sh.planet if (sh.planet is not None and sh.state != "cruise" and not sh.diving) else None
+            pos = sh.pos
+        else:
+            planet = p.planet or p.gravity.dominant
+            pos = p.pos
+        if planet is None:
+            self.renderer.ambient.update(dt, None, 0.0, self.camera, self.canvas.get_size(), self.world.time)
+            return
+        self.renderer.ambient.update(dt, planet, planet.local_angle_of(pos), self.camera,
+                                     self.canvas.get_size(), self.world.time)
 
     def render(self, alpha: float) -> None:
+        off = self.shake.offset()
+        self.camera.pan += off
+        try:
+            self._render(alpha)
+        finally:
+            self.camera.pan -= off
+
+    def _ui_transition(self, before: pygame.Surface) -> None:
+        """Apertura de menús: el panel se despliega desde su centro (0,2 s) con bordes brillantes."""
+        k = min(1.0, self.ui_age / 0.2)
+        k = 1 - (1 - k) ** 3
+        rect = getattr(self.ui, "RECT", None)
+        if rect is None or k >= 1.0:
+            return
+        c = self.canvas
+        h = max(2, int(rect.height * k))
+        top = rect.centery - h // 2
+        if self._veil is None or self._veil.get_size() != c.get_size():
+            self._veil = pygame.Surface(c.get_size(), pygame.SRCALPHA)
+            self._veil.fill((4, 3, 12, 150))
+        for area in (pygame.Rect(rect.left, rect.top, rect.width, top - rect.top),
+                     pygame.Rect(rect.left, top + h, rect.width, rect.bottom - top - h)):
+            if area.height > 0:
+                c.blit(before, area, area)
+                c.blit(self._veil, area, area)
+        col = (110, 220, 255)
+        pygame.draw.line(c, col, (rect.left, top), (rect.right - 1, top))
+        pygame.draw.line(c, col, (rect.left, top + h - 1), (rect.right - 1, top + h - 1))
+
+    def _render(self, alpha: float) -> None:
         aim = None
         if self.charging:
             origin, vel = self.throw_state()
@@ -1191,8 +1303,14 @@ class Game:
         info = self.hud_info()
         self.hud.draw_overlays(self.canvas, info, self.world.time)
         self.hud.draw(self.canvas, info)
+        if self.hud.show_perf:
+            self.hud.draw_perf(self.canvas, self.perf_info())
         if self.ui is not None:
+            animate = self.options.ui_anim and self.ui_age < 0.2
+            before = self.canvas.copy() if animate else None
             self.ui.draw(self.canvas, self.world.time)
+            if animate:
+                self._ui_transition(before)
         elif self.paused:
             self.hud.draw_pause(self.canvas)
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)

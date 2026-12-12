@@ -16,6 +16,8 @@ from planet_render import PlanetRenderer
 from robot_render import draw_robot
 from ship_render import draw_ship
 from gas_render import GasRenderer
+from fx import Ambient, ShadowCaster
+import settings as _S
 from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
@@ -38,6 +40,10 @@ class Renderer:
         self.background = Background(w, h)
         self.planets = PlanetRenderer()
         self.gas = GasRenderer()
+        self.shadow = ShadowCaster()
+        self.shadows_on = True            # sombras proyectadas (Ajustes)
+        self.ambient = Ambient()          # partículas ambientales (Ajustes)
+        self.ambient_drawn = 0
         self.veil = 0.0
         self.show_fields = False
         self.show_orbits = False
@@ -65,9 +71,14 @@ class Renderer:
 
         if world.belt is not None:
             self.belt_drawn = world.belt.draw(c, cam, t)
+        W, H = c.get_size()
+        self.shadow.drawn = 0
         for p in world.planets:
             if self.planets.draw_planet(c, p, cam, t):
-                self.planets.draw_decorations(c, p, cam, t)
+                decos = self.planets.visible_decorations(p, cam, W, H)
+                if self.shadows_on and cam.zoom >= 0.5 and p.solid:
+                    self._cast_shadows(p, decos, world, player, ships, cam, hide_player)
+                self.planets.draw_decorations(c, p, cam, t, decos)
 
         if self.show_orbits:
             self._draw_orbits(world, player, cam, t, player_path)
@@ -94,6 +105,7 @@ class Renderer:
             self.veil = self.gas.draw_veil(c, world, cam, t)
             self.gas.draw_objects(c, world, cam, t, "over")
         self._draw_particles(world.particles, cam)
+        self.ambient_drawn = self.ambient.draw(c, cam, t)
         for ship in ships:
             self._draw_ship(ship, cam, t)
         if not hide_player:
@@ -523,6 +535,29 @@ class Renderer:
         lit_side = 1 if spin > 0 else -1
         pygame.draw.polygon(c, SHARD[2], [p + up * h, p + rt * (w * lit_side), p])
         pygame.draw.polygon(c, SHARD[0], [p - up * h, p - rt * (w * lit_side), p])
+
+    def _cast_shadows(self, p, decos, world, player, ships, cam, hide_player: bool) -> None:
+        """Sombras hacia el lado contrario al Sol: vegetación alta, estaciones, naves posadas y robot."""
+        c = self.canvas
+        cast = self.shadow.cast
+        n = 0
+        for d in decos:
+            if d.height >= 8:
+                cast(c, p, d.angle, max(2.0, d.height * 0.22), d.height * 0.8, cam, 0.8)
+                n += 1
+                if n >= 48:
+                    break
+        for st in world.stations:
+            if st.planet is p:
+                cast(c, p, st.angle, st.HALF_WIDTH * 0.45, 30.0, cam)
+        for sh in ships:
+            if sh.landed and sh.planet is p:
+                cast(c, p, sh.angle, sh.design.length * 0.4, 7.0, cam)
+        if not hide_player and player.planet is p:
+            la = player.local_angle
+            h = (player.pos - p.center).length() - p.height_at(la)
+            if h < 40:
+                cast(c, p, la, 3.0, _S.PLAYER_HEIGHT * 0.9, cam, 1.0 - max(0.0, h) / 40.0)
 
     def _draw_shadow(self, player, pos: Vector2, world, cam) -> None:
         planet = player.planet or player.gravity.dominant
