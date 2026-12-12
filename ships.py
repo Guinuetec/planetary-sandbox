@@ -12,6 +12,10 @@ Una nave es un objeto físico del mundo con estados:
            (es la evolución de la corrección de rumbo de las antiguas
            lanzaderas). Acelera hasta su velocidad de crucero y frena al
            llegar. Consume combustible según la distancia recorrida.
+  dive     descenso atmosférico en un gigante gaseoso (sin superficie): el
+           piloto controla profundidad y desplazamiento lateral (dive_input),
+           el viento de cada capa arrastra la nave y la presión por debajo de
+           su profundidad nominal daña la cabina (lo aplica el juego).
   landing  aterrizaje animado: desciende hacia el punto elegido (la
            plataforma de la estación si la hay, o terreno seco y llano),
            endereza el casco y despliega el tren.
@@ -56,6 +60,11 @@ class Ship:
         self.trip_cost = 0.0
         self.autopilot_free = False     # llamada de emergencia: no consume combustible
         self.site_angle = None
+        self.depth = 0.0                # profundidad bajo la cima de nubes (estado dive)
+        self.dive_input = (0.0, 0.0)    # (lateral, vertical): vertical > 0 desciende
+        self.docked = None              # estación flotante en la que está atracada
+        self.home = (planet, angle)     # último lugar donde se posó (para rescates)
+        self._takeoff_alt0 = None
         self.events: list = []
         self.world = world
         self._place_landed()
@@ -74,6 +83,10 @@ class Ship:
     @property
     def flying(self) -> bool:
         return self.state in ("takeoff", "cruise", "landing")
+
+    @property
+    def diving(self) -> bool:
+        return self.state == "dive"
 
     @property
     def forward(self) -> Vector2:
@@ -112,7 +125,7 @@ class Ship:
         """Despega hacia 'dest'. Devuelve "ok", "fuel", "same" o "busy".
 
         'site_angle' fuerza el punto de aterrizaje (llamada de la nave hacia el jugador)."""
-        if not self.landed:
+        if not (self.landed or self.diving):
             return "busy"
         if dest is self.planet:
             return "same"
@@ -125,6 +138,9 @@ class Ship:
         self.trip_cost = cost
         self.autopilot_free = free
         self.travelled = 0.0
+        # Desde un descenso se despega desde la profundidad actual.
+        self._takeoff_alt0 = -self.depth if self.diving else None
+        self.docked = None
         self.state = "takeoff"
         self.timer = 0.0
         self.events.append(("takeoff", self.planet))
@@ -140,6 +156,8 @@ class Ship:
             self._update_cruise(dt, world)
         elif self.state == "landing":
             self._update_landing(dt, world)
+        elif self.state == "dive":
+            self._update_dive(dt, world)
 
     def _update_landed(self, dt: float, world) -> None:
         self.gear = min(1.0, self.gear + dt * 2)
@@ -159,7 +177,8 @@ class Ship:
         self.gear = max(0.0, 1.0 - k * 2.5)
         self.thrust = 0.4 + 0.6 * k
         ease = k * k
-        self.alt = self.ride_height + (APPROACH_ALT - self.ride_height) * ease
+        a0 = self.ride_height if self._takeoff_alt0 is None else self._takeoff_alt0
+        self.alt = a0 + (APPROACH_ALT - a0) * ease
         n = p.radial(self.angle)
         t = perp(n) * self.facing
         tang_a = math.atan2(t.y, t.x)
@@ -184,6 +203,13 @@ class Ship:
 
     def _choose_landing_site(self, world) -> None:
         dst = self.target
+        if dst.kind == "gas":
+            # Sin superficie: se entra en el descenso junto a la estación flotante, si la hay.
+            sky = self.target_station or next((s for s in getattr(world, "sky_stations", ())
+                                               if s.planet is dst), None)
+            self.angle = sky.angle if sky is not None else dst.local_angle_of(self.pos)
+            self.target_station = sky
+            return
         st = self.target_station or world.station_on(dst)
         if self.site_angle is not None:
             self.angle = world.dry_angle_near(dst, self.site_angle)
@@ -235,6 +261,16 @@ class Ship:
         if not self.autopilot_free:
             self.fuel = max(0.0, self.fuel - d / 1000.0 * self.design.fuel_per_1000)
         self.gear = 0.0
+        if final and dist < 40 and dst.kind == "gas":
+            self.state = "dive"
+            self.planet = dst
+            self.depth = -APPROACH_ALT
+            self.target = None
+            self._site_for = None
+            self.autopilot_free = False
+            self.vel = Vector2()
+            self.events.append(("dive", dst))
+            return
         if final and dist < 40:
             self.state = "landing"
             self.planet = dst
@@ -269,7 +305,35 @@ class Ship:
             self._site_for = None
             self.autopilot_free = False
             self._place_landed()
+            self.home = (p, self.angle)
             self.events.append(("landed", p))
+
+    def _update_dive(self, dt: float, world) -> None:
+        p = self.planet
+        gi = world.interiors.get(p.name) if hasattr(world, "interiors") else None
+        lat, vert = self.dive_input
+        if self.docked is not None:
+            lat = vert = 0.0
+            self.fuel = min(self.design.fuel, self.fuel + S.SHIP_PAD_REFUEL * dt)
+        r = max(p.radius - self.depth, 40.0)
+        wind = gi.wind_at(self.angle, self.depth) if gi is not None and self.docked is None else 0.0
+        turb = gi.turbulence_at(self.angle, self.depth) if gi is not None and self.docked is None else 0.0
+        shake = math.sin(world.time * 9.1 + self.angle * 30) * turb * 18.0
+        v_lat = lat * S.SHIP_DIVE_SPEED + wind
+        self.angle = (self.angle + v_lat / r * dt) % math.tau
+        self.depth = max(-APPROACH_ALT - 60.0, min(S.GAS_CRUSH_DEPTH + 40.0,
+                                                   self.depth + (vert * S.SHIP_DIVE_VSPEED + shake) * dt))
+        if lat:
+            self.facing = 1 if lat > 0 else -1
+        old = Vector2(self.pos)
+        self.pos = p.center + p.radial(self.angle) * (p.radius - self.depth)
+        self.vel = (self.pos - old) / dt if dt > 0 else Vector2()
+        n = p.radial(self.angle)
+        t = perp(n) * self.facing
+        tilt = max(-0.5, min(0.5, -vert * 0.35 + math.sin(world.time * 7.3) * turb * 0.08))
+        self.heading = math.atan2(t.y, t.x) + tilt * self.facing
+        self.gear = 0.0
+        self.thrust = 0.3 + 0.5 * min(1.0, abs(lat) + abs(vert))
 
     def pop_events(self) -> list:
         ev, self.events = self.events, []

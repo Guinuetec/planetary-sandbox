@@ -31,6 +31,14 @@ class ShipDesign:
     abilities: tuple = field(default_factory=tuple)
     description: str = ""
 
+    # Profundidad nominal en un gigante gaseoso (u bajo la cima de nubes): por
+    # debajo, la presión y el calor dañan la cabina.
+    DEPTH_RATINGS = {"GORRION": 200.0, "ALCOTAN": 160.0, "MULA": 260.0, "SALAMANDRA": 320.0, "NAUTILO": 600.0}
+
+    @property
+    def depth_rating(self) -> float:
+        return self.DEPTH_RATINGS.get(self.key, 200.0)
+
     @property
     def fuel_per_1000(self) -> float:
         """Consumo por cada 1000 u recorridas (las naves grandes gastan más)."""

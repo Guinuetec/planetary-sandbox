@@ -15,6 +15,7 @@ from economy import MINERALS
 from planet_render import PlanetRenderer
 from robot_render import draw_robot
 from ship_render import draw_ship
+from gas_render import GasRenderer
 from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
@@ -36,6 +37,8 @@ class Renderer:
         w, h = canvas.get_size()
         self.background = Background(w, h)
         self.planets = PlanetRenderer()
+        self.gas = GasRenderer()
+        self.veil = 0.0
         self.show_fields = False
         self.show_orbits = False
         self.font = PixelFont()
@@ -86,6 +89,10 @@ class Renderer:
                 self._draw_resources(p, cam, t)
 
         self._draw_rocks(world.rocks, cam)
+        if world.interiors:
+            self.gas.draw_objects(c, world, cam, t, "under")
+            self.veil = self.gas.draw_veil(c, world, cam, t)
+            self.gas.draw_objects(c, world, cam, t, "over")
         self._draw_particles(world.particles, cam)
         for ship in ships:
             self._draw_ship(ship, cam, t)

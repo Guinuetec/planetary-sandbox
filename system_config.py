@@ -184,3 +184,10 @@ STATIONS = [
     {"body": "SELENITA", "name": "PUESTO SELENE",
      "demand": {"JADE": 1.4, "COBRE": 1.35, "HIELO AZUL": 1.25, "XENOLITO": 1.15, "CRISTAL ESTELAR": 0.7}},
 ]
+
+# Estaciones flotantes en los gigantes gaseosos (se atracan con la nave durante
+# el descenso). 'depth': profundidad bajo la cima de nubes; 'angle': ángulo local.
+SKY_STATIONS = [
+    {"body": "NIMBUS", "name": "CÉFIRO", "angle": 0.6, "depth": 40.0,
+     "demand": {"HELIO-3": 1.25, "HIERRO": 1.2, "COBRE": 1.25, "JADE": 1.1, "CRISTAL ESTELAR": 1.1}},
+]

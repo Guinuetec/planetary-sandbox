@@ -12,6 +12,7 @@ import lighting
 import settings as S
 import system_config as C
 from belt import Belt
+from gasgiant import GasInterior, SkyStation
 from entities import ChargingPost, Geyser, Launcher, Shard
 from orbital import OrbitalSystem
 from particles import ParticleSystem
@@ -24,7 +25,7 @@ from stations import build_stations
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
                  moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None,
-                 belt=None):
+                 belt=None, sky_stations=None):
         random.seed(seed)
         full_system = specs is None
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
@@ -123,6 +124,11 @@ class World:
                     continue
                 self.chargers.append(ChargingPost(p, ang))
         self.ships: list = []
+        # Interior de los gigantes gaseosos y sus estaciones flotantes.
+        self.interiors = {p.name: GasInterior(p, p.seed + 31) for p in self.planets if p.kind == "gas"}
+        sky_cfg = (C.SKY_STATIONS if full_system else []) if sky_stations is None else sky_stations
+        self.sky_stations = [SkyStation(self.by_name[e["body"]], e["angle"], e["depth"], e["name"], e.get("demand"))
+                             for e in sky_cfg if e["body"] in self.by_name and self.by_name[e["body"]].kind == "gas"]
         # Cinturón de asteroides (solo en el sistema completo, o si se pide).
         belt_cfg = (C.BELT if full_system else None) if belt is None else belt
         self.belt = Belt(belt_cfg["inner"], belt_cfg["outer"], belt_cfg.get("seed", 4242)) if belt_cfg else None
@@ -191,6 +197,8 @@ class World:
         for g in self.geysers:
             g.update(dt, self.particles, g.planet.biome.atmosphere)
         self.particles.update(dt)
+        for gi in self.interiors.values():
+            gi.update(dt)
 
     def throw_rock(self, origin: Vector2, velocity: Vector2) -> int:
         return self.rocks.spawn((origin.x, origin.y), (velocity.x, velocity.y), self.orbits)
@@ -223,8 +231,8 @@ class World:
         return sum(1 for _ in self.landmarks)
 
     def can_land(self, planet) -> bool:
-        """¿Puede una nave aterrizar en este cuerpo? (superficie sólida o estación flotante)."""
-        return planet.solid or self.station_on(planet) is not None
+        """¿Puede una nave ir a este cuerpo? Superficie sólida, estación, o descenso en un gigante gaseoso."""
+        return planet.solid or planet.kind == "gas" or self.station_on(planet) is not None
 
     def add_ship(self, design, planet=None, angle=None):
         """Coloca la nave del jugador (por defecto en la plataforma de la estación de inicio)."""

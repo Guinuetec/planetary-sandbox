@@ -91,6 +91,8 @@ class HUD:
             self.draw_health(c, x, y2 + 36, info)
         if info.get("ship"):
             self.draw_ship(c, x, y2 + 59, info["ship"])
+        if info.get("dive"):
+            self.draw_dive(c, info["dive"], info["world_time"] if "world_time" in info else 0.0)
 
         # Brújula de gravedad (dirección en pantalla).
         cx, cy = x + 161, y2 + 15
@@ -212,6 +214,41 @@ class HUD:
                 pygame.draw.rect(c, bcol, (bx, y + 2, int(bw * b), 3))
             tag = "CARGANDO" if info.get("battery_charging") else f"{b * 100:.0f}%"
             f.draw(c, tag, (bx + bw + 6, y), (120, 255, 180) if info.get("battery_charging") else DIM, 1, SHADOW)
+
+    def draw_dive(self, c: pygame.Surface, d: dict, t: float) -> None:
+        """Indicador de profundidad en un gigante gaseoso: capas, profundidad nominal y presión."""
+        from gasgiant import LAYERS
+        f = self.font
+        W, H = c.get_size()
+        gx, top, bot = W - 18, 112, H - 70
+        lo, hi = -260.0, d["crush"] + 40.0
+
+        def ty(depth):
+            return int(top + (min(hi, max(lo, depth)) - lo) / (hi - lo) * (bot - top))
+
+        pygame.draw.rect(c, SHADOW, (gx - 4, top - 2, 10, bot - top + 4))
+        for ly in LAYERS:
+            y0, y1 = ty(ly.top), ty(ly.bottom)
+            if y1 > y0:
+                pygame.draw.rect(c, ly.color, (gx - 3, y0, 8, y1 - y0))
+        pygame.draw.rect(c, FAINT, (gx - 4, top - 2, 10, bot - top + 4), 1)
+        yr = ty(d["rating"])
+        pygame.draw.line(c, (255, 214, 110), (gx - 8, yr), (gx + 7, yr))
+        yc = ty(d["crush"])
+        pygame.draw.line(c, HEALTH_LOW, (gx - 8, yc), (gx + 7, yc))
+        yd = ty(d["depth"])
+        col = HEALTH_LOW if d["danger"] else TEXT
+        pygame.draw.polygon(c, col, [(gx - 12, yd - 3), (gx - 6, yd), (gx - 12, yd + 3)])
+        rx = gx - 16
+        f.draw(c, d["layer"], (rx, top - 2), col, 1, SHADOW, "right")
+        f.draw(c, f"PROF. {d['depth']:.0f} U", (rx, top + 9), DIM, 1, SHADOW, "right")
+        f.draw(c, f"{d['pressure']:.1f} BAR · {d['temperature']:.0f} K", (rx, top + 20), DIM, 1, SHADOW, "right")
+        f.draw(c, f"NOMINAL {d['rating']:.0f}", (rx, yr - 4), (255, 214, 110), 1, SHADOW, "right")
+        if d["danger"]:
+            blink = int(t * 4) % 2 == 0
+            f.draw(c, "¡PRESIÓN CRÍTICA!", (rx, top + 31), HEALTH_LOW if blink else DIM, 1, SHADOW, "right")
+        elif d.get("storm"):
+            f.draw(c, "TORMENTA ELÉCTRICA", (rx, top + 31), (255, 240, 160), 1, SHADOW, "right")
 
     def draw_ship(self, c: pygame.Surface, x: int, y: int, ship: dict) -> None:
         """Nave activa: nombre, estado, destino y combustible."""

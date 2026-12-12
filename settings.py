@@ -143,3 +143,23 @@ SHIP_CRUISE_ZOOM = 0.32     # zoom de cámara durante el crucero
 # --- Cinturón de asteroides (decorativo; los asteroides aterrizables son cuerpos) ---
 BELT_ROCKS = 3200           # rocas visibles del cinturón (rendimiento: bájalo en equipos lentos)
 BELT_DUST = 7000            # motas de polvo del cinturón
+
+# --- Gigante gaseoso (gasgiant.py) ---
+GAS_PRESSURE_SCALE = 110.0      # u de profundidad por cada ×e de presión
+GAS_TOP_TEMPERATURE = 130.0     # K en la cima de nubes
+GAS_TEMPERATURE_GRADIENT = 4.2  # K por unidad de profundidad
+GAS_PRESSURE_DPS = 6.0          # daño base por exceso de profundidad
+GAS_CRUSH_DEPTH = 560.0         # hidrógeno metálico: letal
+GAS_GRAVITY = 0.08              # fracción de la gravedad dentro del gas (flotabilidad)
+GAS_DRAG = 2.2                  # 1/s de arrastre dentro del gas (velocidad límite de hundimiento ~25 u/s)
+SUIT_DEPTH_RATING = 90.0        # profundidad nominal del traje del robot
+GAS_POCKETS = 26                # bolsas de HELIO-3
+GAS_POCKET_RESPAWN = 120.0      # s hasta que una bolsa se regenera
+GAS_POCKET_REACH = 26.0
+GAS_STORMS = 4                  # células de tormenta simultáneas
+LIGHTNING_DAMAGE = 12.0
+LIGHTNING_REACH = 60.0
+SHIP_DIVE_SPEED = 140.0         # u/s laterales en descenso
+SHIP_DIVE_VSPEED = 95.0         # u/s verticales en descenso
+SKY_DOCK_REACH = 60.0           # distancia de atraque a la estación flotante
+GAS_FX_QUALITY = 2              # 0 sin velo atmosférico, 1 simple, 2 completo

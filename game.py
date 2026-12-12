@@ -12,6 +12,7 @@ from controls import Bindings
 from economy import MINERALS, Profile
 import storage
 from ship_designs import SHIPS
+from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
 from ui import InventoryUI, NavigationUI, StationUI
 from health import environment_damage, star_heat
 from hud import HUD
@@ -38,6 +39,7 @@ DEATH_TEXT = {
     "star": "INCINERADO EN LA FOTOSFERA",
     "lava": "DAÑOS POR LAVA",
     "pressure": "APLASTADO POR LA PRESIÓN",
+    "lightning": "ALCANZADO POR UN RAYO",
 }
 
 
@@ -248,6 +250,9 @@ class Game:
 
     def close_ui(self) -> None:
         self.ui = None
+        if self.ship.docked is not None:
+            self.ship.docked = None
+            self.hud.toast("DESATRACADO", (140, 220, 255))
         self.held.clear()
         self.save_profile()
 
@@ -258,6 +263,13 @@ class Game:
             if self.ship.landed:
                 self.disembark()
                 return "disembark"
+            if self.ship.diving:
+                sky = self.nearest_sky_station()
+                if sky is not None:
+                    self.dock(sky)
+                    return "dock"
+                self.open_ui(NavigationUI(self))
+                return "navigate"
             return None
         st = self.nearest_terminal()
         if st is not None and p.grounded:
@@ -293,6 +305,13 @@ class Game:
         if self.boarded:
             if self.ship.landed:
                 return f"{key} BAJAR · {self.bindings.label('map')} NAVEGACIÓN"
+            if self.ship.diving:
+                sky = self.nearest_sky_station()
+                if sky is not None:
+                    return f"{key} ATRACAR EN {sky.name}"
+                b = self.bindings
+                return (f"{b.label('aim_down', True)}/{b.label('aim_up', True)} DESCENDER/ASCENDER · "
+                        f"{b.label('left', True)}/{b.label('right', True)} DESPLAZARSE · {key} SALIR DEL DESCENSO")
             return ""
         st = self.nearest_terminal()
         if st is not None and p.grounded:
@@ -363,9 +382,93 @@ class Game:
             self.hud.toast(f"{sh.design.name} EN CAMINO (PILOTO AUTOMÁTICO)", (140, 220, 255))
         return res
 
+    def nearest_sky_station(self):
+        sh = self.ship
+        if not sh.diving:
+            return None
+        for sky in self.world.sky_stations:
+            if sky.planet is sh.planet and sky.near(sh.pos, S.SKY_DOCK_REACH, self.world.time):
+                return sky
+        return None
+
+    def dock(self, sky) -> None:
+        """Atraca en una estación flotante: reposta y abre su terminal comercial."""
+        sh = self.ship
+        sh.docked = sky
+        sh.angle = sky.angle
+        sh.fuel = sh.design.fuel
+        self.hud.toast(f"ATRACADO EN {sky.name} · DEPÓSITO LLENO", (140, 220, 255))
+        self.open_ui(StationUI(self, sky))
+
+    def dive_status(self) -> dict | None:
+        """Datos del entorno en el gigante gaseoso (a bordo o a pie) para el HUD."""
+        if self.boarded and self.ship.diving:
+            body, depth, rating = self.ship.planet, self.ship.depth, self.ship.design.depth_rating
+        elif not self.boarded and self.player.in_gas is not None:
+            body = self.player.in_gas
+            depth = body.radius - (self.player.pos - body.center).length()
+            rating = S.SUIT_DEPTH_RATING
+        else:
+            return None
+        ly = layer_at(depth)
+        gi = self.world.interiors.get(body.name)
+        storm = gi is not None and gi.storm_at(body.local_angle_of(self.player.pos), depth) is not None
+        return {"body": body.name, "layer": ly.name, "depth": depth, "rating": rating,
+                "pressure": pressure_at(depth), "temperature": temperature_at(depth),
+                "crush": S.GAS_CRUSH_DEPTH, "storm": storm, "danger": damage_rate(depth, rating) > 0}
+
+    def rescue_ship(self) -> None:
+        """La nave vuelve (remolcada) al último lugar donde se posó."""
+        sh = self.ship
+        planet, ang = sh.home
+        sh.state = "landed"
+        sh.planet, sh.angle = planet, ang
+        sh.depth = 0.0
+        sh.docked = None
+        sh.target = None
+        sh.alt = sh.ride_height
+        sh.gear = 1.0
+        sh.thrust = 0.0
+        sh._place_landed()
+        self.ship_prev = Vector2(sh.pos)
+
+    def _update_dive(self, dt: float) -> None:
+        """A bordo durante un descenso atmosférico: presión, rayos y HELIO-3."""
+        sh, w = self.ship, self.world
+        gi = w.interiors.get(sh.planet.name)
+        dps = damage_rate(sh.depth, sh.design.depth_rating)
+        cause = "pressure"
+        if gi is not None:
+            strike = gi.strike_damage(sh.pos)
+            if strike > 0:
+                dps += strike / dt
+                cause = "lightning" if strike / dt > dps * 0.5 else cause
+                self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
+                w.particles.burst(sh.pos, sh.up, 18, 120, (255, 250, 200), spread=math.pi, life=0.3)
+            got = gi.collect(sh.pos, S.GAS_POCKET_REACH)
+            if got:
+                self._collect_helium(got, sh.pos)
+        self._update_health(dt, override=(dps, cause))
+
+    def _collect_helium(self, units: int, where) -> None:
+        inv = self.profile.inventory
+        added = inv.add("HELIO-3", units)
+        self.world.particles.burst(where, Vector2(0, -1), 14, 60, (255, 214, 110), spread=math.pi, life=0.5)
+        if added:
+            self.profile.collected += added
+            self.hud.toast(f"+{added} HELIO-3", (255, 214, 110))
+        else:
+            self.hud.toast("BODEGA LLENA · VENDE EN UNA ESTACIÓN", (255, 170, 120))
+
     def _update_ship(self, dt: float) -> None:
         w, sh = self.world, self.ship
         self.ship_prev = Vector2(sh.pos)
+        if sh.diving and self.boarded and self.death_timer <= 0.0:
+            b, h = self.bindings, self.held
+            sh.dive_input = (float(b.held("right", h)) - float(b.held("left", h)),
+                             float(b.held("aim_down", h)) - float(b.held("aim_up", h)))
+        else:
+            sh.dive_input = (0.0, 0.0)
         sh.update(dt, w)
         if sh.flying and sh.thrust > 0.05 and w.time % 0.05 < dt:
             back = -sh.forward
@@ -379,6 +482,10 @@ class Game:
             elif ev == "cruise":
                 if self.boarded:
                     self.hud.toast("PILOTO AUTOMÁTICO · CRUCERO", (140, 220, 255))
+            elif ev == "dive":
+                if self.boarded:
+                    self.hud.announce(body.name, "DESCENSO ATMOSFÉRICO · SIN SUPERFICIE")
+                    w.visited.add(body.name)
             elif ev == "approach":
                 if self.boarded:
                     self.hud.toast("APROXIMACIÓN A " + body.name, (255, 214, 110))
@@ -410,7 +517,11 @@ class Game:
     def on_active_ship_changed(self, station=None) -> None:
         self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
         design = SHIPS[self.profile.active_ship]
-        if design is not self.ship.design and not self.boarded:
+        if design is not self.ship.design and self.boarded:
+            # A bordo (estación flotante): se cambia de nave en el mismo sitio.
+            self.ship.design = design
+            self.ship.fuel = design.fuel
+        elif design is not self.ship.design and not self.boarded:
             # La nave elegida espera en la plataforma de la estación (la anterior queda en el hangar).
             if station is not None:
                 self.ship = self.world.add_ship(design, station.planet, station.pad_angle)
@@ -489,6 +600,11 @@ class Game:
         else:
             planet = self.player.last_planet or self.world.spawn_planet
             ang = self.world.dry_angle_near(planet, -math.pi / 2 - planet.spin_angle)
+        if self.boarded:
+            # Muerte a bordo (p. ej. aplastado en un gigante gaseoso): la nave se remolca.
+            self.boarded = False
+            self.rescue_ship()
+            self.hud.toast(f"{self.ship.design.name} REMOLCADA A {self.ship.planet.name}", (140, 220, 255))
         self._unplug()
         self.player.spawn_on(planet, ang)
         self.charging = False
@@ -503,6 +619,8 @@ class Game:
         if self.boarded:
             self.heat = star_heat(w, self.player.pos)
             self._handle_world_events()
+            if self.ship.diving:
+                self._update_dive(dt)
             return
         self.player.update(dt, inp, w)
         p = self.player
@@ -536,13 +654,25 @@ class Game:
                 down = self.bindings.held("aim_down", self.held)
                 self.aim_elev = max(-1.2, min(math.pi - 0.2, self.aim_elev + (up - down) * AIM_RATE * dt))
 
-        if not p.grounded and self.death_timer <= 0.0:
+        if p.in_gas is not None:
+            gi = w.interiors.get(p.in_gas.name)
+            if gi is not None:
+                strike = gi.strike_damage(p.body_center)
+                if strike > 0:
+                    p.health.damage(strike, "lightning")
+                    self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
+                got = gi.collect(p.body_center, S.GAS_POCKET_REACH)
+                if got:
+                    self._collect_helium(got, p.body_center)
+        elif not p.grounded and self.death_timer <= 0.0:
             near = min(pl.surface_distance(p.pos) for pl in w.planets)
             if near > S.RESPAWN_DISTANCE_FAR or p.air_time > S.RESPAWN_AIR_TIME:
                 self.respawn()
 
-    def _update_health(self, dt: float) -> None:
-        """Peligros ambientales, regeneración, muerte y reaparición."""
+    def _update_health(self, dt: float, override=None) -> None:
+        """Peligros ambientales, regeneración, muerte y reaparición.
+
+        'override' = (dps, causa) sustituye a los peligros del entorno (a bordo)."""
         p = self.player
         h = p.health
         self.heat = star_heat(self.world, p.pos)
@@ -553,7 +683,7 @@ class Game:
                 self.respawn()
                 h.revive()
             return
-        dps, cause = environment_damage(self.world, p)
+        dps, cause = override if override is not None else environment_damage(self.world, p)
         if dps > 0.0:
             h.damage(dps * dt, cause)
         h.update(dt)
@@ -676,9 +806,11 @@ class Game:
                         ft = p.rig.skeleton().feet[i]
                         w.particles.burst(p.world_point(ft.x, ft.y), -p.up, 1, 90, (255, 190, 90),
                                           spread=0.35, life=0.3, fade_color=(120, 40, 30))
-            elif kind == "gas":
-                self.hud.toast(f"{ev[1].name} NO TIENE SUPERFICIE", (240, 200, 170))
-                self.respawn()
+            elif kind == "gas_enter":
+                self.hud.toast(f"ATMÓSFERA DE {ev[1].name} · SIN SUPERFICIE · USA LOS PROPULSORES PARA SALIR",
+                               (240, 200, 170))
+            elif kind == "gas_exit":
+                self.hud.toast(f"FUERA DE LA ATMÓSFERA DE {ev[1].name}", (180, 200, 255))
 
     def _handle_world_events(self) -> None:
         w = self.world
@@ -766,8 +898,8 @@ class Game:
         rocks = w.rocks
         speed = p.speed()
         gmag = g.magnitude
-        if self.boarded and self.ship.flying:
-            planet = None
+        if self.boarded and (self.ship.flying or self.ship.diving):
+            planet = self.ship.planet if self.ship.diving else None
             state = "space"
             sh = self.ship
             frame = sh.planet.surface_velocity(sh.pos) if sh.planet is not None else Vector2()
@@ -808,11 +940,14 @@ class Game:
             "battery_charging": p.battery.charging,
             "prompt": self.interaction_prompt(),
             "ship": self.ship_info(),
+            "dive": self.dive_status(),
+            "world_time": w.time,
         }
 
     def ship_info(self) -> dict:
         sh = self.ship
-        names = {"landed": "POSADA", "takeoff": "DESPEGUE", "cruise": "CRUCERO", "landing": "ATERRIZAJE"}
+        names = {"landed": "POSADA", "takeoff": "DESPEGUE", "cruise": "CRUCERO", "landing": "ATERRIZAJE",
+                 "dive": "DESCENSO"}
         return {
             "name": sh.design.name,
             "state": names.get(sh.state, sh.state),
@@ -843,7 +978,7 @@ class Game:
             if self.boarded:
                 sh = self.ship
                 pos = self.ship_prev.lerp(sh.pos, alpha)
-                up = sh.up
+                up = sh.planet.radial(sh.angle) if sh.diving else sh.up
                 ang = math.atan2(up.y, up.x)
                 cruise = sh.state == "cruise"
                 saved = self.camera.base_zoom

@@ -370,7 +370,8 @@ class StationUI(Panel):
         rect = self.RECT
         self.w.panel(c, rect, self.station.name, CYAN)
         f = self.w.font
-        f.draw(c, f"ESTACIÓN COMERCIAL · {self.station.planet.name}", (rect.left + 10 + f.measure(self.station.name, 2) + 10,
+        kind = "ESTACIÓN FLOTANTE" if getattr(self.station, "floating", False) else "ESTACIÓN COMERCIAL"
+        f.draw(c, f"{kind} · {self.station.planet.name}", (rect.left + 10 + f.measure(self.station.name, 2) + 10,
                                                                      rect.top + 13), DIM, 1, SHADOW)
         self.draw_header_right(c, rect)
         y = self.draw_tabs(c, rect)
@@ -564,7 +565,8 @@ class NavigationUI(Panel):
                 pygame.draw.rect(c, FAINT, r, 1)
             ok = cost <= ship.fuel
             pygame.draw.rect(c, p.biome.atmosphere, (x, y + 2, 4, 4))
-            f.draw(c, p.name + (" ¢" if st else ""), (x + 8, y), TEXT if ok else DIM, 1, SHADOW)
+            mark = " ▼" if p.kind == "gas" else (" ¢" if st else "")
+            f.draw(c, p.name + mark, (x + 8, y), TEXT if ok else DIM, 1, SHADOW)
             f.draw(c, f"{dist / 1000:.1f}K", (x + 150, y), DIM, 1, SHADOW)
             f.draw(c, f"{cost:.0f}", (x + 200, y), GOOD if ok else BAD, 1, SHADOW)
             self.hits.append((r, ("row", i)))
@@ -613,8 +615,15 @@ class NavigationUI(Panel):
             pygame.draw.circle(c, ACCENT, (int(b.x), int(b.y)), 4, 1)
             pygame.draw.circle(c, CYAN, (int(a.x), int(a.y)), 2)
             f.draw(c, f"{p.name} · {KIND_NAMES.get(p.kind, '')}", (card.left + 6, card.top + 5), TEXT, 1, SHADOW)
-            f.draw(c, ("ESTACIÓN " + st.name) if st else "SIN ESTACIÓN", (card.left + 6, card.top + 16),
-                   GOOD if st else DIM, 1, SHADOW)
+            if p.kind == "gas":
+                sky = next((s for s in self.g.world.sky_stations if s.planet is p), None)
+                f.draw(c, "DESCENSO ATMOSFÉRICO · SIN SUPERFICIE", (card.left + 6, card.top + 16), ACCENT, 1, SHADOW)
+                f.draw(c, (f"ESTACIÓN FLOTANTE {sky.name}" if sky else "SIN ESTACIÓN") +
+                       f" · PROF. NOMINAL {ship.design.depth_rating:.0f} U", (card.left + 6, card.top + 27),
+                       GOOD if sky else DIM, 1, SHADOW)
+            else:
+                f.draw(c, ("ESTACIÓN " + st.name) if st else "SIN ESTACIÓN", (card.left + 6, card.top + 16),
+                       GOOD if st else DIM, 1, SHADOW)
             eta = dist / d.speed + 6
             f.draw(c, f"TIEMPO ESTIMADO {eta:.0f} S", (card.left + 6, card.bottom - 12), DIM, 1, SHADOW)
         self.draw_footer(c, rect, [("ENTER DESPEGAR", ("do", "one"), bool(rows)), ("ESC CERRAR", ("close",), True)])

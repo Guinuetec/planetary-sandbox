@@ -89,6 +89,8 @@ class Bindings:
         rest = [k for k in self.keys.get(action, []) if k != key]
         self.keys[action] = [key] + rest[:1]
 
-    def label(self, action: str) -> str:
+    def label(self, action: str, first: bool = False) -> str:
         ks = self.keys.get(action, [])
-        return " / ".join(key_label(k) for k in ks) if ks else "—"
+        if not ks:
+            return "—"
+        return key_label(ks[0]) if first else " / ".join(key_label(k) for k in ks)
