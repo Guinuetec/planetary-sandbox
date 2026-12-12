@@ -20,7 +20,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 4 | `3b5793f` | Naves como transporte (`ships.py`): despegue, crucero con piloto automático, aterrizaje, combustible, navegación, E subir/bajar, B llamar a la nave |
 | 5 | `992d26d` | Cinturón de asteroides (`belt.py`), 3 asteroides aterrizables, 3 planetas exteriores (SELENITA, FERRUM, UMBRA) con lunas, PUESTO SELENE, ríos y lagos |
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
-| 7 | (este commit) | Audio procedural: efectos y música por entorno (ver abajo) |
+| 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
