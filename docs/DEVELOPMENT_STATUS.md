@@ -20,6 +20,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 4 | `3b5793f` | Naves como transporte (`ships.py`): despegue, crucero con piloto automático, aterrizaje, combustible, navegación, E subir/bajar, B llamar a la nave |
 | 5 | `992d26d` | Cinturón de asteroides (`belt.py`), 3 asteroides aterrizables, 3 planetas exteriores (SELENITA, FERRUM, UMBRA) con lunas, PUESTO SELENE, ríos y lagos |
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
+| 7 | (este commit) | Audio procedural: efectos y música por entorno (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -51,16 +52,36 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_gasgiant.py` (10). La prueba antigua `test_gas_giant_has_no_surface` se adaptó: ahora se entra en la atmósfera y nunca se aterriza.
 - **Rendimiento** del descenso (Linux sin ventana, 640×360): mediana de 11–12 ms por frame, máximo unos 20 ms.
 
+### Etapa 7: audio (hecha)
+
+- **`audio.py`**: todo el sonido se sintetiza con NumPy al arrancar (unos 0,05 s); no hay archivos de audio ni música de terceros.
+  - 33 efectos: pasos (2 variantes), salto, aterrizaje, chapoteo, recogida, HELIO-3, venta, compra, navegación de menús, abrir y cerrar, error, daño, muerte, reaparición, enchufar y desenchufar el cable, lanzamiento, impacto, salpicadura, chisporroteo, géiser, despegue, aproximación, trueno, atraque, hito y fragmento.
+  - 4 bucles continuos: motor de la nave, propulsores, viento y calor estelar.
+  - 6 pistas generativas en bucle estéreo (superficie, espacio, gas, estación, sistema exterior, peligro). Se generan la primera vez que se necesitan.
+- **`AudioManager`**:
+  - antirrebote por efecto; panorámica estéreo; 2 canales de música con fundido cruzado de 2,2 s; 4 canales reservados para bucles;
+  - si `pygame.mixer` falla, queda desactivado sin errores y sigue anotando el historial `played` (lo usan las pruebas);
+  - `PLANETARY_SANDBOX_MUTE=1` lo desactiva (`settings.AUDIO_ENABLED`).
+- **Integración en `game.py`**:
+  - `sfx(name, where, volume)` da panorámica según la posición en pantalla y atenúa lo que está fuera de ella.
+  - Los pasos siguen el ciclo de la animación del robot (`rig.phase`).
+  - Los truenos suenan según la distancia (`THUNDER_RANGE`).
+  - Los sonidos de interfaz salen de `ui.py` (`Panel.sound`): mover la selección, mensajes de error.
+  - La música cambia con el entorno (`audio_environment`): estación abierta → peligro por calor (>0,3) → gas → vuelo → planeta exterior (más allá de `OUTER_MUSIC_RADIUS`) → superficie.
+- **Pruebas**: `tests/test_audio.py` (14) cubre la síntesis, las pistas en bucle, el gestor con y sin mezclador, y los sonidos y la música en el juego (pasos, salto, aterrizaje, viaje en nave, estación, descenso en gas).
+- **Limitación**: se ha probado con el controlador de audio `dummy` de SDL. Se comprueba que los sonidos se crean y reproducen en canales, pero **nadie los ha escuchado**; los niveles de mezcla pueden necesitar ajustes a oído.
+- **Rendimiento**: el audio añade unos 0,4 ms por frame (22,6 frente a 22,2 ms en la superficie de Terra, Linux sin ventana).
+
 ## Estado actual
 
-- Etapas 1–6 terminadas. 137 pruebas pasan (~2,5 min).
+- Etapas 1–7 terminadas. 151 pruebas pasan (~2,7 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
 
 | Etapa | Qué es | Estado |
 |---|---|---|
-| 7 | Audio: `audio.py`, un AudioManager centralizado con efectos sintetizados con NumPy y música generativa por entorno con fundidos. Funciona sin mezclador. Solo audio original o procedural | pendiente |
+| 7 | Audio: `audio.py`, un AudioManager centralizado con efectos sintetizados con NumPy y música generativa por entorno con fundidos. Funciona sin mezclador. Solo audio original o procedural | hecha |
 | 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | pendiente |
 | 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | pendiente |
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | pendiente |
@@ -69,18 +90,15 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 137 pruebas.
-2. Etapa 7, audio:
-   - `audio.py` con efectos generados como arrays de NumPy a `pygame.sndarray`;
-   - eventos del juego conectados (pasos, salto, propulsores, rayo, despegue, aterrizaje, venta, recogida, daño, muerte);
-   - música por entorno (superficie, espacio, gigante gaseoso, estación) con fundidos;
-   - debe degradar sin error si `pygame.mixer` no está disponible.
-3. Etapa 8: ajustes (ver tabla).
-4. Etapas 9 y 10 (ver tabla), y después definir las etapas 11–14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 151 pruebas.
+2. Etapa 8: ajustes (ver tabla). Debe incluir los volúmenes del audio (`AudioManager.set_volumes`) y silenciar.
+3. Etapas 9 y 10 (ver tabla), y después definir las etapas 11–14.
 
 ## Problemas conocidos y tareas pendientes
 
 - **Windows sin probar**.
+- **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
+- **Rendimiento en superficie**: en la superficie de Terra la mediana es de unos 22 ms por frame (Linux sin ventana, sin GPU). Ya era así antes del audio; se revisará en la Etapa 10.
 - **README desactualizado**: describe lanzaderas y cinco mundos. Se reescribe en la Etapa 9.
 - **Posición de la nave no persistente**: al iniciar, la nave activa aparece en la plataforma de PUERTO ALBA (Terra).
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.

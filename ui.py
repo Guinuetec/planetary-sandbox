@@ -150,6 +150,13 @@ class Panel:
 
     def say(self, text: str, col=TEXT) -> None:
         self.msg, self.msg_col, self.msg_t = text, col, 2.5
+        if col == BAD:
+            self.sound("error")
+
+    def sound(self, name: str) -> None:
+        au = getattr(self.g, "audio", None)
+        if au is not None:
+            au.play(name)
 
     def close(self) -> None:
         self.closed = True
@@ -165,6 +172,12 @@ class Panel:
 
     # Entrada -------------------------------------------------------------
     def handle_event(self, e) -> None:
+        before = (self.sel, self.tab)
+        self._handle(e)
+        if (self.sel, self.tab) != before and not self.closed:
+            self.sound("ui_move")
+
+    def _handle(self, e) -> None:
         b = self.g.bindings
         if e.type == pygame.KEYDOWN:
             n = len(self.rows())

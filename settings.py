@@ -163,3 +163,11 @@ SHIP_DIVE_SPEED = 140.0         # u/s laterales en descenso
 SHIP_DIVE_VSPEED = 95.0         # u/s verticales en descenso
 SKY_DOCK_REACH = 60.0           # distancia de atraque a la estación flotante
 GAS_FX_QUALITY = 2              # 0 sin velo atmosférico, 1 simple, 2 completo
+
+# ---------------------------------------------------------------------------
+# Audio (Etapa 7): efectos sintetizados y música generativa (audio.py)
+# ---------------------------------------------------------------------------
+import os as _os
+AUDIO_ENABLED = _os.environ.get("PLANETARY_SANDBOX_MUTE", "") not in ("1", "true", "yes")
+THUNDER_RANGE = 900.0            # distancia (mundo) a la que se oyen los truenos
+OUTER_MUSIC_RADIUS = 12800.0     # más allá del cinturón suena la música del sistema exterior

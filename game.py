@@ -11,6 +11,7 @@ from camera import Camera
 from controls import Bindings
 from economy import MINERALS, Profile
 import storage
+from audio import AudioManager
 from ship_designs import SHIPS
 from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
 from ui import InventoryUI, NavigationUI, StationUI
@@ -43,6 +44,15 @@ DEATH_TEXT = {
 }
 
 
+ROCK_SOUNDS = {
+    "shatter": ("impact", 1.0),
+    "land": ("impact", 0.35),
+    "splash": ("splash", 0.7),
+    "melt": ("sizzle", 0.8),
+    "vapor": ("sizzle", 0.8),
+}
+
+
 class Game:
     def __init__(self, scale: int = S.SCALE, world: World | None = None):
         pygame.init()
@@ -52,6 +62,9 @@ class Game:
         self.canvas = pygame.Surface((S.CANVAS_W, S.CANVAS_H))
         self.clock = pygame.time.Clock()
         self.hud = HUD()
+        self.audio = AudioManager(enabled=S.AUDIO_ENABLED)
+        self._step_phase = 0.0
+        self._damage_sound = 0.0
         self.bindings = Bindings()
         self.profile = Profile.from_dict(storage.load_json("profile.json"), SHIPS)
         self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
@@ -245,11 +258,13 @@ class Game:
 
     def open_ui(self, panel) -> None:
         self.ui = panel
+        self.sfx("ui_open")
         self.held.clear()
         self.charging = False
 
     def close_ui(self) -> None:
         self.ui = None
+        self.sfx("ui_close")
         if self.ship.docked is not None:
             self.ship.docked = None
             self.hud.toast("DESATRACADO", (140, 220, 255))
@@ -281,6 +296,7 @@ class Game:
         if p.cable.connected:
             self._unplug()
             self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
+            self.sfx("unplug", p.pos)
             return "unplug"
         ch = self.nearest_charger()
         if ch is not None:
@@ -288,6 +304,7 @@ class Game:
             ch.in_use = True
             self.world.particles.burst(ch.socket_pos(), ch.normal(), 8, 40, (120, 255, 200), spread=1.2, life=0.3)
             self.hud.toast("CABLE CONECTADO · CARGANDO", (120, 255, 180))
+            self.sfx("plug", ch.socket_pos())
             return "plug"
         return None
 
@@ -397,6 +414,7 @@ class Game:
         sh.docked = sky
         sh.angle = sky.angle
         sh.fuel = sh.design.fuel
+        self.sfx("dock", sh.pos)
         self.hud.toast(f"ATRACADO EN {sky.name} · DEPÓSITO LLENO", (140, 220, 255))
         self.open_ui(StationUI(self, sky))
 
@@ -444,6 +462,7 @@ class Game:
                 dps += strike / dt
                 cause = "lightning" if strike / dt > dps * 0.5 else cause
                 self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
+                self.sfx("damage", sh.pos)
                 w.particles.burst(sh.pos, sh.up, 18, 120, (255, 250, 200), spread=math.pi, life=0.3)
             got = gi.collect(sh.pos, S.GAS_POCKET_REACH)
             if got:
@@ -457,7 +476,9 @@ class Game:
         if added:
             self.profile.collected += added
             self.hud.toast(f"+{added} HELIO-3", (255, 214, 110))
+            self.sfx("helium", where)
         else:
+            self.sfx("error")
             self.hud.toast("BODEGA LLENA · VENDE EN UNA ESTACIÓN", (255, 170, 120))
 
     def _update_ship(self, dt: float) -> None:
@@ -476,6 +497,7 @@ class Game:
                               (255, 190, 110), spread=0.25, life=0.35, fade_color=(60, 40, 60))
         for ev, body in sh.pop_events():
             if ev == "takeoff":
+                self.sfx("takeoff", sh.pos)
                 n = body.radial(sh.angle)
                 w.particles.burst(body.surface_point(sh.angle), n, 24, 80, body.biome.atmosphere,
                                   spread=1.4, life=0.8, fade_color=(40, 40, 50))
@@ -483,13 +505,16 @@ class Game:
                 if self.boarded:
                     self.hud.toast("PILOTO AUTOMÁTICO · CRUCERO", (140, 220, 255))
             elif ev == "dive":
+                self.sfx("swim", sh.pos, 0.6)
                 if self.boarded:
                     self.hud.announce(body.name, "DESCENSO ATMOSFÉRICO · SIN SUPERFICIE")
                     w.visited.add(body.name)
             elif ev == "approach":
+                self.sfx("landing", sh.pos)
                 if self.boarded:
                     self.hud.toast("APROXIMACIÓN A " + body.name, (255, 214, 110))
             elif ev == "landed":
+                self.sfx("land", sh.pos)
                 n = body.radial(sh.angle)
                 w.particles.burst(body.surface_point(sh.angle), n, 30, 70, body.biome.atmosphere,
                                   spread=1.5, life=0.9, fade_color=(40, 40, 50))
@@ -512,6 +537,7 @@ class Game:
 
     def on_trade(self, kind: str, amount: int) -> None:
         if kind in ("sell", "buy"):
+            self.sfx(kind)
             self.save_profile()
 
     def on_active_ship_changed(self, station=None) -> None:
@@ -587,6 +613,7 @@ class Game:
         k = self.world.throw_rock(origin, vel)
         self.prediction = None
         self.player.squash = 0.86
+        self.sfx("throw", origin)
         self.world.particles.burst(origin, (vel - self.player.vel).normalize(), 5, 40, (200, 190, 170),
                                    spread=0.5, life=0.25)
         return k
@@ -609,6 +636,7 @@ class Game:
         self.player.spawn_on(planet, ang)
         self.charging = False
         self.hud.toast("DE VUELTA EN " + planet.name, (180, 200, 255))
+        self.sfx("respawn")
 
     def step(self, dt: float, inp: InputState) -> None:
         w = self.world
@@ -616,6 +644,7 @@ class Game:
             inp = InputState()        # sin control durante la secuencia de muerte
         w.update(dt)
         self._update_ship(dt)
+        self._thunder()
         if self.boarded:
             self.heat = star_heat(w, self.player.pos)
             self._handle_world_events()
@@ -626,6 +655,7 @@ class Game:
         p = self.player
         for g in w.geysers:
             if g.try_trigger(p):
+                self.sfx("geyser", g.base())
                 w.particles.burst(g.base(), g.normal(), 26, 180, g.planet.biome.atmosphere,
                                   spread=0.35, life=0.7, fade_color=(30, 30, 50))
                 if hasattr(g, "target"):
@@ -636,6 +666,7 @@ class Game:
         for s in w.shards:
             if not s.collected and (s.position(w.time) - center).length() < s.PICK_RADIUS:
                 s.collected = True
+                self.sfx("shard")
                 w.particles.burst(s.position(w.time), p.up, 18, 90, (255, 214, 110),
                                   spread=math.pi, life=0.6, fade_color=(120, 60, 20))
                 got, total = w.shards_collected, w.shards_total
@@ -643,6 +674,7 @@ class Game:
                 if got == total:
                     self.hud.announce("¡SISTEMA COMPLETADO!", "HAS REUNIDO TODOS LOS FRAGMENTOS")
         self._explore(p)
+        self._footsteps(p)
         self._handle_player_events()
         self._handle_world_events()
         self._update_health(dt)
@@ -660,6 +692,7 @@ class Game:
                 strike = gi.strike_damage(p.body_center)
                 if strike > 0:
                     p.health.damage(strike, "lightning")
+                    self.sfx("damage", p.pos)
                     self.hud.toast("¡IMPACTO DE RAYO!", (255, 240, 160))
                 got = gi.collect(p.body_center, S.GAS_POCKET_REACH)
                 if got:
@@ -686,6 +719,12 @@ class Game:
         dps, cause = override if override is not None else environment_damage(self.world, p)
         if dps > 0.0:
             h.damage(dps * dt, cause)
+            self._damage_sound -= dt
+            if self._damage_sound <= 0.0:
+                self._damage_sound = 0.6
+                self.sfx("damage", None, 0.55)
+        else:
+            self._damage_sound = 0.0
         h.update(dt)
         if h.dead:
             self.die(h.last_cause)
@@ -699,6 +738,7 @@ class Game:
         self.death_timer = S.DEATH_DELAY
         self.deaths += 1
         self.charging = False
+        self.sfx("death")
         self.world.particles.burst(p.body_center, p.up, 30, 140, (255, 150, 90), spread=math.pi,
                                    life=0.9, fade_color=(60, 20, 20))
         self.hud.announce("SISTEMAS CRÍTICOS", DEATH_TEXT.get(cause, "UNIDAD DESTRUIDA") + " · REINICIANDO")
@@ -736,7 +776,82 @@ class Game:
                 lm.discovered = True
                 self.world.discovered.add(lm.name)
                 n, tot = len(self.world.discovered), self.world.landmarks_total
+                self.sfx("discover")
                 self.hud.announce(lm.name, f"HITO DESCUBIERTO EN {planet.name} · {n}/{tot}")
+
+    # ------------------------------------------------------------------
+    # Audio
+    # ------------------------------------------------------------------
+    def sfx(self, name: str, where=None, volume: float = 1.0) -> bool:
+        """Efecto de sonido; 'where' (mundo) da la panorámica y atenúa con la distancia."""
+        pan = 0.5
+        if where is not None:
+            s = self.camera.world_to_screen(Vector2(where))
+            pan = 0.5 + max(-0.4, min(0.4, (s.x / S.CANVAS_W - 0.5) * 0.8))
+            off = max(0.0, (s - Vector2(S.CANVAS_W / 2, S.CANVAS_H / 2)).length() - S.CANVAS_W * 0.6)
+            volume *= max(0.0, 1.0 - off / S.CANVAS_W)
+            if volume <= 0.02:
+                return False
+        return self.audio.play(name, volume, pan)
+
+    def _footsteps(self, p) -> None:
+        """Pasos sincronizados con el ciclo de la animación del robot."""
+        ph = p.rig.phase
+        walking = p.grounded and p.planet is not None and p.vel.length() > 12 and not p.in_water
+        if walking:
+            prev = self._step_phase
+            for k, edge in enumerate((0.0, 0.5)):
+                if (prev - edge) % 1.0 > (ph - edge) % 1.0:
+                    self.sfx("step%d" % k, p.pos, 0.55)
+        self._step_phase = ph
+
+    def _thunder(self) -> None:
+        """Truenos de las tormentas de los gigantes gaseosos (más fuertes cuanto más cerca)."""
+        focus = self.player.pos
+        for gi in self.world.interiors.values():
+            for kind, where in gi.events:
+                if kind != "strike":
+                    continue
+                d = (where - focus).length()
+                if d < S.THUNDER_RANGE:
+                    self.audio.play("thunder", 1.0 - 0.8 * d / S.THUNDER_RANGE)
+
+    def audio_environment(self) -> str:
+        """Música según dónde está el jugador."""
+        if isinstance(self.ui, StationUI):
+            return "station"
+        if self.heat > 0.3:
+            return "danger"
+        if (self.boarded and self.ship.diving) or (not self.boarded and self.player.in_gas is not None):
+            return "gas"
+        if self.boarded and self.ship.flying:
+            return "space"
+        p = self.player
+        body = p.planet if not self.boarded else self.ship.planet
+        if body is None:
+            return "space"
+        if body.center.length() > S.OUTER_MUSIC_RADIUS:
+            return "outer"
+        return "surface"
+
+    def update_audio(self, dt: float) -> None:
+        a = self.audio
+        a.update(dt)
+        a.set_environment(self.audio_environment())
+        active = self.ui is None and not self.paused
+        sh, p = self.ship, self.player
+        engine = sh.thrust if (sh.flying and active) else 0.0
+        if engine > 0.0 and not self.boarded:
+            engine *= 0.5 if (sh.pos - p.pos).length() < S.CANVAS_W else 0.0
+        a.loop("engine", 0.25 + 0.6 * engine if engine > 0.02 else 0.0)
+        a.loop("jet", 0.5 if (active and not self.boarded and p.jetting) else 0.0)
+        wind = 0.0
+        if active:
+            dive = self.dive_status()
+            if dive is not None:
+                wind = 0.3 + 0.5 * min(1.0, max(0.0, dive["depth"]) / S.GAS_CRUSH_DEPTH) + (0.2 if dive["storm"] else 0.0)
+        a.loop("wind", wind)
+        a.loop("heat", min(1.0, self.heat) * 0.8 if active else 0.0)
 
     def collect(self, planet, res) -> int:
         """Recoge un yacimiento; devuelve las unidades guardadas (0 si el inventario está lleno)."""
@@ -746,12 +861,14 @@ class Game:
         if got <= 0:
             if self.world.time - getattr(self, "_full_warned", -99.0) > 3.0:
                 self._full_warned = self.world.time
+                self.sfx("error")
                 self.hud.toast("INVENTARIO LLENO · VENDE EN UNA ESTACIÓN", (255, 120, 120))
             return 0
         res.collected = True
         res.respawn = S.RESOURCE_RESPAWN
         self.profile.collected += got
         pos = planet.surface_point(res.angle, 3)
+        self.sfx("collect", pos)
         self.world.particles.burst(pos, planet.radial(res.angle), 12, 70, m.ramp[3],
                                    spread=1.2, life=0.5, fade_color=m.ramp[0])
         lost = res.amount - got
@@ -767,6 +884,7 @@ class Game:
             kind = ev[0]
             if kind == "land":
                 planet, impact, first = ev[1], ev[2], ev[3]
+                self.sfx("land", p.pos, min(1.0, 0.3 + impact / 220))
                 n = planet.surface_normal(p.local_angle)
                 ramp = planet.surface_ramp_at(p.local_angle)
                 count = int(min(20, 4 + impact / 30))
@@ -780,6 +898,7 @@ class Game:
                     self.hud.announce(planet.name, planet.biome.subtitle)
             elif kind == "jump":
                 planet = ev[1]
+                self.sfx("jump", p.pos)
                 ramp = planet.surface_ramp_at(p.local_angle)
                 w.particles.burst(p.pos, p.up, 6, 35, ramp[3], spread=1.4, life=0.3, fade_color=ramp[1])
             elif kind == "spawn":
@@ -787,17 +906,20 @@ class Game:
                 w.visited.add(planet.name)
                 self.hud.announce(planet.name, planet.biome.subtitle)
             elif kind == "lava":
+                self.sfx("sizzle", p.pos)
                 w.particles.burst(p.pos, p.up, 22, 120, (255, 170, 60), spread=0.9, life=0.6,
                                   fade_color=(90, 20, 10))
                 p.health.damage(S.LAVA_DAMAGE, "lava")
                 self.hud.toast("¡QUEMA! LA LAVA TE EXPULSA", (255, 130, 70))
             elif kind == "swim":
+                self.sfx("swim", p.pos, 0.5)
                 w.particles.burst(p.pos, -p.up, 4, 30, (190, 230, 255), spread=1.0, life=0.4)
             elif kind == "star":
                 self.die("star")
             elif kind == "unplug":
                 for ch in w.chargers:
                     ch.in_use = False
+                self.sfx("unplug", p.pos)
                 w.particles.burst(p.cable.points[-1], p.up, 6, 50, (255, 230, 140), spread=1.5, life=0.25)
                 self.hud.toast("EL CABLE SE HA SOLTADO", (255, 200, 120))
             elif kind == "jet":
@@ -807,6 +929,7 @@ class Game:
                         w.particles.burst(p.world_point(ft.x, ft.y), -p.up, 1, 90, (255, 190, 90),
                                           spread=0.35, life=0.3, fade_color=(120, 40, 30))
             elif kind == "gas_enter":
+                self.sfx("swim", p.pos, 0.7)
                 self.hud.toast(f"ATMÓSFERA DE {ev[1].name} · SIN SUPERFICIE · USA LOS PROPULSORES PARA SALIR",
                                (240, 200, 170))
             elif kind == "gas_exit":
@@ -818,6 +941,9 @@ class Game:
         for kind, pos, j, val in rocks.events:
             pv = Vector2(float(pos[0]), float(pos[1]))
             body = w.planets[j] if j is not None and j >= 0 else None
+            if kind in ROCK_SOUNDS:
+                name, base = ROCK_SOUNDS[kind]
+                self.sfx(name, pv, base * min(1.0, 0.4 + float(val) / 200) if kind != "splash" else base)
             if kind == "shatter":
                 n = (pv - body.center).normalize() if body else Vector2(0, -1)
                 w.particles.burst(pv, n, 14, 40 + val * 0.3, (196, 186, 170), spread=1.4, life=0.55,
@@ -838,6 +964,7 @@ class Game:
         for a, b, speed, pt in w.orbits.collision_events:
             pa, pb = w.planets[a], w.planets[b]
             pv = Vector2(float(pt[0]), float(pt[1]))
+            self.sfx("impact", pv)
             w.particles.burst(pv, (pv - pb.center).normalize(), 30, 60 + speed * 0.3, (230, 210, 180),
                               spread=math.pi, life=1.0, fade_color=(60, 50, 50))
             if speed > 20:
@@ -993,6 +1120,7 @@ class Game:
             self.hud.update(real_dt)
         else:
             alpha = 1.0
+        self.update_audio(real_dt)
         self.render(alpha)
 
     def render(self, alpha: float) -> None:
@@ -1022,4 +1150,5 @@ class Game:
             self.fps = self.clock.get_fps()
             self.frame(dt)
         self.save_profile()
+        self.audio.stop_all()
         pygame.quit()
