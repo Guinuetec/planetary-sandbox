@@ -166,7 +166,11 @@ class RockSystem:
         sv = b.surface_velocity(Vector2(px, py))
         rel = self.vel[k] - (sv.x, sv.y)
         speed = float(math.hypot(rel[0], rel[1]))
-        if b.kind == "gas":
+        if b.kind == "star":
+            self.stats["melted"] += 1
+            self.events.append(("vapor", self.pos[k].copy(), j, speed))
+            self.remove(k)
+        elif b.kind == "gas":
             self.stats["sunk"] += 1
             self.events.append(("sink", self.pos[k].copy(), j, speed))
             self.remove(k)
@@ -272,7 +276,7 @@ class Predictor:
                 b = planets[j]
                 spin = b.spin_angle + b.spin_speed * dt * (s + 1)
                 la = math.atan2(p[0, 1] - bp[j, 1], p[0, 0] - bp[j, 0]) - spin
-                if dist[j] <= b.height_at(la) or b.kind == "gas" and dist[j] <= b.radius:
+                if dist[j] <= b.height_at(la) or b.kind in ("gas", "star") and dist[j] <= b.radius:
                     impact = (j, p[0].copy())
                     break
                 level, liquid = b.liquid_at(la)

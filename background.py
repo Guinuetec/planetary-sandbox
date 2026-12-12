@@ -1,4 +1,6 @@
-"""Fondo espacial: nebulosa con tramado Bayer, estrellas con paralaje y sol."""
+"""Fondo espacial: nebulosa con tramado Bayer y estrellas con paralaje.
+
+El Sol ya no es parte del fondo: es un cuerpo físico del mundo (star_render.py)."""
 from __future__ import annotations
 
 import math
@@ -115,51 +117,11 @@ class Nebula:
         pygame.transform.scale(self.low, canvas.get_size(), canvas)
 
 
-class Sun:
-    """Sol lejano en la dirección de la luz: gira con la cámara, igual que la iluminación."""
-
-    def __init__(self):
-        r = 46
-        size = r * 2 + 1
-        self.surf = pygame.Surface((size, size), pygame.SRCALPHA)
-        arr = np.zeros((size, size, 4), dtype=np.uint8)
-        yy, xx = np.mgrid[0:size, 0:size]
-        d = np.sqrt((xx - r) ** 2 + (yy - r) ** 2) / r
-        bay = BAYER4[xx % 4, yy % 4]
-        core = d < 0.2
-        glow = np.clip(1.0 - d, 0, 1) ** 2.2
-        halo = (glow * 0.9 > bay) & ~core
-        arr[..., :3] = (255, 214, 150)
-        arr[..., 3] = np.where(halo, 70, 0)
-        arr[d < 0.42, 3] = np.where(arr[d < 0.42, 3] > 0, 120, 0)
-        arr[core] = (255, 246, 220, 255)
-        ring = (d >= 0.2) & (d < 0.26)
-        arr[ring] = (255, 220, 160, 255)
-        pix = pygame.surfarray.pixels3d(self.surf)
-        alp = pygame.surfarray.pixels_alpha(self.surf)
-        pix[...] = arr[..., :3].transpose(1, 0, 2)
-        alp[...] = arr[..., 3].T
-        del pix, alp
-
-    def draw(self, canvas: pygame.Surface, cam) -> None:
-        lx, ly, _ = S.LIGHT_DIR
-        d = cam.world_vec_to_screen(pygame.math.Vector2(lx, ly))
-        if d.length_squared() < 1e-6:
-            return
-        d = d.normalize()
-        w, h = canvas.get_size()
-        pos = pygame.math.Vector2(w / 2, h / 2) + d * (min(w, h) * 0.4) + cam.pan * 0.05
-        rect = self.surf.get_rect(center=(int(pos.x), int(pos.y)))
-        canvas.blit(self.surf, rect)
-
-
 class Background:
     def __init__(self, w: int, h: int):
         self.nebula = Nebula(w, h)
         self.stars = Starfield()
-        self.sun = Sun()
 
     def draw(self, canvas: pygame.Surface, cam, t: float) -> None:
         self.nebula.draw(canvas, cam)
         self.stars.draw(canvas, cam, t)
-        self.sun.draw(canvas, cam)

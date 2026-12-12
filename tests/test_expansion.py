@@ -8,6 +8,7 @@ import pytest
 from pygame.math import Vector2
 
 import settings as S
+import system_config as C
 from input_state import InputState
 from orbital import orbital_elements
 from planet import PlanetSpec
@@ -383,13 +384,14 @@ def test_performance_many_rocks_and_bodies():
 # Los cinco planetas principales
 # ---------------------------------------------------------------------------
 def test_five_main_planets_much_larger_than_moons(world):
+    # Los cinco originales siguen ahí; los tres mundos exteriores se prueban en test_outer.py.
     mains = [p for p in world.planets if p.kind == "planet"]
-    assert sorted(p.name for p in mains) == sorted(MAIN)
+    assert sorted(p.name for p in mains) == sorted(MAIN + ("SELENITA", "FERRUM", "UMBRA"))
     biggest_moon = max(world.by_name[m].radius for m in OLD_MOONS)
     for p in mains:
         assert p.radius >= 3 * biggest_moon, p.name
         assert p.large is not None
-    rocky = {p.name: p.radius for p in mains}
+    rocky = {p.name: p.radius for p in mains if p.name in MAIN}
     assert max(rocky, key=rocky.get) == "TITAN"
 
 
@@ -486,22 +488,13 @@ def test_jump_lands_back_on_main_planet(name):
     assert p.grounded and p.planet is planet
 
 
-def test_launchers_reach_their_target():
+def test_launchers_replaced_by_ships_but_geysers_remain():
+    """Las naves sustituyen a las lanzaderas (el mecanismo se prueba en test_ships.py);
+    los géiseres de las lunas siguen en su sitio."""
     w = World()
-    ok = 0
-    for lc in w.launchers:
-        p = Player()
-        p.spawn_on(lc.planet, lc.angle)
-        step(w, p, InputState(), 60)
-        lc.cooldown = 0
-        assert lc.try_trigger(p)
-        for _ in range(int(25 / DT)):
-            step(w, p, InputState())
-            if p.grounded:
-                break
-        ok += p.grounded and p.planet is lc.target
-    # Las lunas en movimiento pueden interceptar algún vuelo; la gran mayoría llega.
-    assert ok >= len(w.launchers) - 1, ok
+    assert w.launchers == []
+    assert w.geysers and all(not hasattr(g, "target") for g in w.geysers)
+    assert len(w.geysers) >= len(C.MOON_GEYSERS)
 
 
 def test_water_lava_and_ice(world):

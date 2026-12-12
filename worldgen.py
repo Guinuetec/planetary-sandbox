@@ -57,8 +57,23 @@ MATERIALS = {
     "titan_dark": hexramp("0c0a0a", "1a1614", "2a2420", "3c342e", "52483e", "6a5e50"),
     "titan_red": hexramp("1a0c0a", "341814", "52261c", "723828", "965038", "b86e4c"),
     "core": hexramp("3a0c08", "6a1a0c", "a2340e", "d85e18", "f89a3a", "ffd890"),
+    # --- Selenita (cristal)
+    "sel_dust": hexramp("1a1828", "2e2a44", "4a4466", "6c6690", "948eb8", "c0bce0"),
+    "sel_crystal": hexramp("1c2448", "2e4278", "4a6eaa", "78a4d6", "aed4f2", "e8f8ff"),
+    "sel_glass": hexramp("120e2a", "221a4a", "382c70", "584a9a", "8070c4", "b4a8ec"),
+    "sel_glow": hexramp("3a4a9a", "4e7ad0", "6ab4f0", "9ae0ff", "c8f4ff", "ffffff"),
+    # --- Ferrum (metal)
+    "fe_plate": hexramp("101218", "1e222c", "323844", "4c5462", "6e7888", "9aa4b4"),
+    "fe_rust": hexramp("1a0e0a", "361a10", "5a2c16", "84421e", "ae6230", "d08a4c"),
+    "fe_dark": hexramp("08080c", "121218", "1e1e28", "2c2c3a", "3e3e50", "545468"),
+    "fe_slag": hexramp("140c0c", "261616", "3a2220", "54322c", "70463a", "8e5e4c"),
+    # --- Umbra (oscuro, metano)
+    "um_soil": hexramp("0a0810", "16101e", "22182c", "30223c", "40304e", "544262"),
+    "um_moss": hexramp("06100e", "0c1e1c", "142e2a", "1e423a", "2c5a4c", "3e7660"),
+    "um_sand": hexramp("140e0a", "241a12", "36281c", "4a3826", "604a32", "7a6040"),
+    "um_glow": hexramp("1a3a3a", "1e6060", "2a9088", "4ac4b0", "8ef0d8", "d8fff4"),
 }
-EMISSIVE_MATERIALS = {"lava", "core"}
+EMISSIVE_MATERIALS = {"lava", "core", "sel_glow", "um_glow"}
 
 # Rampas de 4 tonos para la decoración de los planetas principales.
 DECOR_COLORS = {
@@ -177,6 +192,43 @@ REGIONS = {
                                [("rock", 1.0), ("spire", 0.4)], [("craters", 0.4, 20)]),
     "badlands": RegionType("TIERRAS BALDÍAS", "terraced", 14, 24, 140, "titan_red", "titan_dark", 3,
                            [("spire", 1.0), ("rock", 0.8)]),
+    # --- Selenita: mundo de cristal, gravedad baja
+    "crystal_plains": RegionType("LLANURA CRISTALINA", "rolling", 6, 7, 160, "sel_dust", "sel_glass", 3,
+                                 [("crystal", 2.2), ("rock", 0.6)]),
+    "geode_basins": RegionType("CUENCAS DE GEODAS", "rolling", -4, 8, 140, "sel_glass", "sel_crystal", 3,
+                               [("crystal", 3.0)], [("craters", 1.2, 30)]),
+    "prism_spires": RegionType("AGUJAS PRISMÁTICAS", "ridged", 30, 50, 200, "sel_crystal", "sel_glass", 3,
+                               [("crystal", 1.6), ("spire", 0.6)], [("spikes", 1.0, 16)]),
+    "glass_dunes": RegionType("DUNAS DE VIDRIO", "dunes", 8, 12, 80, "sel_dust", "sel_dust", 6,
+                              [("crystal", 0.5), ("rock", 0.4)], friction=0.7),
+    "shard_ridges": RegionType("CRESTAS DE ESQUIRLAS", "terraced", 18, 28, 170, "sel_glass", "sel_crystal", 3,
+                               [("crystal", 1.2), ("rock", 0.8)]),
+    # --- Ferrum: coloso metálico, gravedad alta
+    "iron_plains": RegionType("LLANURA DE HIERRO", "rolling", 4, 9, 220, "fe_rust", "fe_plate", 3,
+                              [("rock", 1.0), ("boulder", 0.5)], [("craters", 0.4, 28)]),
+    "plate_mesas": RegionType("MESETAS DE PLACAS", "terraced", 30, 44, 280, "fe_plate", "fe_dark", 3,
+                              [("rock", 0.6), ("spire", 0.4)]),
+    "magnetic_spires": RegionType("AGUJAS MAGNÉTICAS", "rolling", 10, 12, 160, "fe_dark", "fe_plate", 3,
+                                  [("spire", 2.0), ("rock", 0.4)], [("spikes", 1.2, 22)]),
+    "rust_canyons": RegionType("CAÑONES DE ÓXIDO", "rolling", -6, 10, 140, "fe_rust", "fe_slag", 4,
+                               [("rock", 1.0), ("boulder", 0.4)], [("canyons", 1.0, 30)]),
+    "iron_mountains": RegionType("MONTES FERROSOS", "ridged", 50, 90, 360, "fe_plate", "fe_dark", 3,
+                                 [("boulder", 0.6), ("rock", 0.8)], [("spikes", 0.5, 26)]),
+    "slag_flats": RegionType("ESCORIALES", "flat", 2, 4, 140, "fe_slag", "fe_dark", 4,
+                             [("vent", 0.8), ("rock", 0.6)], friction=0.85),
+    # --- Umbra: mundo oscuro de metano y hongos luminosos
+    "umbral_marsh": RegionType("CIÉNAGA UMBRÍA", "rolling", -4, 6, 110, "um_moss", "um_soil", 4,
+                               [("fern", 1.4), ("mushroom", 1.6), ("dead_tree", 0.6), ("kelp", 1.6)]),
+    "glow_forest": RegionType("BOSQUE LUMINOSO", "rolling", 12, 16, 170, "um_moss", "um_soil", 5,
+                              [("mushroom", 3.2), ("dead_tree", 0.8), ("fern", 1.0)]),
+    "black_dunes": RegionType("DUNAS NEGRAS", "dunes", 8, 12, 90, "um_sand", "um_sand", 6,
+                              [("rock", 0.4), ("dead_tree", 0.3)]),
+    "shadow_highlands": RegionType("ALTOS DE SOMBRA", "ridged", 28, 46, 240, "um_soil", "um_soil", 3,
+                                   [("crystal", 0.6), ("rock", 1.0)], [("spikes", 0.6, 18)]),
+    "methane_shore": RegionType("ORILLA DE METANO", "flat", 2, 3, 80, "um_sand", "um_sand", 6,
+                                [("kelp", 1.2), ("mushroom", 0.6)]),
+    "methane_sea": RegionType("MAR DE METANO", "rolling", -40, 10, 150, "um_sand", "um_soil", 3,
+                              [("kelp", 2.0)]),
 }
 
 
@@ -197,6 +249,9 @@ class Recipe:
     resource: tuple            # (nombre, rampa de 4 tonos)
     resource_count: int
     face: str
+    rivers: int = 0            # ríos estrechos tallados en tierra firme (con líquido del mar)
+    lakes: int = 0             # lagos interiores por encima del nivel del mar
+    ramp_overrides: dict = field(default_factory=dict)   # material -> rampa (p. ej. metano en vez de agua)
 
 
 RECIPES = {
@@ -206,7 +261,7 @@ RECIPES = {
          ("hills", 0.05), ("desert", 0.10), ("beach", 0.03), ("ocean", 0.12), ("tundra", 0.07), ("grassland", 0.05)],
         "water", 0.0, (120, 190, 255), 22.0, (235, 240, 250),
         [("lighthouse", "beach", "FARO DEL CABO"), ("peak_flag", "mountains", "PICO ALBA")],
-        ("COBRE", hexramp("5a2a14", "a0522a", "e08a48", "ffc890")), 16, "terra"),
+        ("COBRE", hexramp("5a2a14", "a0522a", "e08a48", "ffc890")), 16, "terra", rivers=3, lakes=2),
     "ignis": Recipe(
         "ignis", "MUNDO VOLCÁNICO",
         [("basalt_plains", 0.16), ("lava_fields", 0.15), ("volcanic_peaks", 0.15), ("ash_desert", 0.14),
@@ -227,7 +282,7 @@ RECIPES = {
          ("verdant_hills", 0.12), ("flower_fields", 0.08), ("jungle", 0.10), ("deep_forest", 0.10)],
         "water", -6.0, (140, 255, 170), 24.0, (230, 250, 236),
         [("mother_tree", "jungle", "ÁRBOL MADRE"), ("stone_circle", "meadow", "CÍRCULO DE PIEDRA")],
-        ("SEMILLAS", hexramp("3a4a10", "7a9a20", "c0e040", "f0ffa0")), 18, "verdant"),
+        ("JADE", hexramp("0e3a24", "1f7a4a", "4cc47a", "b8ffd0")), 18, "verdant", rivers=4, lakes=1),
     "titan": Recipe(
         "titan", "MUNDO ROCOSO COLOSAL",
         [("highlands", 0.16), ("crater_field", 0.18), ("canyon", 0.12), ("giant_mountains", 0.18),
@@ -235,6 +290,32 @@ RECIPES = {
         None, 0.0, (230, 190, 150), 14.0, None,
         [("titan_peak", "giant_mountains", "MONTE TITÁN"), ("abyss_crater", "crater_field", "CRÁTER ABISAL")],
         ("HIERRO", hexramp("2a2a34", "5a5a6e", "9a9ab4", "e0e0f0")), 18, "titan"),
+    # --- Planetas exteriores (más allá del cinturón de asteroides)
+    "selenita": Recipe(
+        "selenita", "MUNDO DE CRISTAL",
+        [("crystal_plains", 0.20), ("geode_basins", 0.16), ("prism_spires", 0.16), ("glass_dunes", 0.16),
+         ("shard_ridges", 0.16), ("crystal_plains", 0.16)],
+        None, 0.0, (170, 160, 255), 16.0, (200, 196, 240),
+        [("crystal_cathedral", "prism_spires", "CATEDRAL DE CUARZO"), ("geode", "geode_basins", "GRAN GEODA")],
+        ("CRISTAL ESTELAR", hexramp("2a3a8a", "5a8ae0", "a8e0ff", "ffffff")), 16, "selenita"),
+    "ferrum": Recipe(
+        "ferrum", "COLOSO METÁLICO",
+        [("iron_plains", 0.18), ("plate_mesas", 0.14), ("magnetic_spires", 0.14), ("rust_canyons", 0.14),
+         ("iron_mountains", 0.16), ("slag_flats", 0.12), ("iron_plains", 0.12)],
+        None, 0.0, (210, 170, 140), 12.0, None,
+        [("iron_monolith", "plate_mesas", "MONOLITO FÉRREO"), ("magnet_arch", "magnetic_spires", "ARCO MAGNÉTICO")],
+        ("TITANIO", hexramp("2a3040", "5a6a84", "a0b4cc", "eef6ff")), 24, "ferrum"),
+    "umbra": Recipe(
+        "umbra", "MUNDO SOMBRÍO DE METANO",
+        [("methane_sea", 0.18), ("methane_shore", 0.04), ("umbral_marsh", 0.14), ("glow_forest", 0.16),
+         ("shadow_highlands", 0.14), ("black_dunes", 0.12), ("methane_shore", 0.04), ("glow_forest", 0.10),
+         ("methane_sea", 0.08)],
+        "water", -4.0, (120, 230, 200), 20.0, (70, 60, 90),
+        [("glow_tree", "glow_forest", "ÁRBOL LUMÍNICO"), ("obelisk", "shadow_highlands", "OBELISCO NEGRO")],
+        ("XENOLITO", hexramp("3a1050", "7a2aa0", "c070e0", "f4d0ff")), 16, "umbra",
+        rivers=3, lakes=3,
+        ramp_overrides={"water": hexramp("0a0c0e", "12181a", "1a2626", "243634", "324a44", "466256"),
+                        "shallow": hexramp("12181a", "1a2626", "243634", "324a44", "466256", "5e7e6c")}),
 }
 
 
@@ -254,6 +335,9 @@ class ResourceNode:
     angle: float
     collected: bool = False
     phase: float = 0.0
+    mineral: str = ""          # clave de economy.MINERALS (se asigna al crear el planeta)
+    amount: int = 1            # unidades por recogida
+    respawn: float = 0.0       # s restantes hasta volver a estar disponible
 
 
 @dataclass
@@ -336,6 +420,60 @@ def _bump(theta, center, half_width):
     return np.where(np.abs(d) < half_width, np.cos(t * math.pi / 2) ** 2, 0.0)
 
 
+def _limit_slope(h, limit: float = 0.95, iterations: int = 4000):
+    """Suaviza solo los tramos más empinados que el límite caminable."""
+    dth = TAU / len(h)
+    for _ in range(iterations):
+        dh = (np.roll(h, -1) - np.roll(h, 1)) / (2 * dth)
+        steep = np.abs(dh) / h > limit
+        if not steep.any():
+            break
+        m = steep | np.roll(steep, 1) | np.roll(steep, -1)
+        sm = 0.25 * np.roll(h, 1) + 0.5 * h + 0.25 * np.roll(h, -1)
+        h = np.where(m, sm, h)
+    return h
+
+
+def _carve_hydrology(h, sea_level, theta, R, sea_abs, recipe, landmarks, rng):
+    """Talla ríos (valles estrechos) y lagos (cuencas anchas) en tierra firme y los llena.
+
+    El nivel de cada uno queda unas unidades por debajo de su orilla más baja,
+    así que el agua nunca "flota" sobre el terreno. Las pendientes resultantes
+    se mantienen caminables (las paredes son curvas cos² suaves).
+    """
+    n = len(h)
+    dth = TAU / n
+    taken = [lm.angle for lm in landmarks]
+    jobs = [("lake", recipe.lakes), ("river", recipe.rivers)]
+    for kind, count in jobs:
+        made = 0
+        for _try in range(1200):
+            if made >= count:
+                break
+            c = float(rng.uniform(0, TAU))
+            hw = (rng.uniform(60, 100) if kind == "lake" else rng.uniform(15, 22)) / R
+            i = int(c / dth) % n
+            span = int(hw * 1.6 / dth)
+            idx = np.arange(i - span, i + span + 1) % n
+            seg = h[idx]
+            if (sea_level[idx] > 0).any() or seg.min() < sea_abs + 8:
+                continue
+            if seg.max() - seg.min() > (55 if kind == "lake" else 40):
+                continue
+            if any(abs((c - b + math.pi) % TAU - math.pi) * R < 160 for b in taken):
+                continue
+            depth = rng.uniform(18, 26) if kind == "lake" else rng.uniform(7, 10)
+            bump = _bump(theta, c, hw)
+            h = h - depth * bump
+            edge = np.array([int((c - hw) / dth) % n, int((c + hw) / dth) % n])
+            level = float(min(h[edge[0]], h[edge[1]])) - (4.0 if kind == "lake" else 2.5)
+            fill = (bump > 0) & (h < level)
+            sea_level = np.where(fill, np.maximum(sea_level, level), sea_level)
+            taken.append(c)
+            made += 1
+    return h, sea_level
+
+
 def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorld:
     recipe = RECIPES[recipe_key]
     rng = np.random.default_rng(seed)
@@ -402,6 +540,12 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
             h += -85 * _bump(theta, c, 120 / R) + 26 * (_bump(theta, c, 170 / R) - _bump(theta, c, 120 / R))
         elif kind == "peak_flag":
             h += 22 * _bump(theta, c, 120 / R)
+        elif kind == "crystal_cathedral":
+            h += 40 * _bump(theta, c, 160 / R)
+        elif kind == "geode":
+            h += -50 * _bump(theta, c, 90 / R) + 18 * (_bump(theta, c, 140 / R) - _bump(theta, c, 90 / R))
+        elif kind == "iron_monolith":
+            h = h * (1 - _bump(theta, c, 90 / R)) + (R + 34) * _bump(theta, c, 90 / R)
         landmarks.append(Landmark(name, kind, float(c)))
 
     # --- Mar helado: el hielo rellena las cuencas y es terreno sólido -------
@@ -414,14 +558,7 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
 
     # --- Pendiente máxima caminable -----------------------------------------
     dth = TAU / n
-    for _ in range(4000):
-        dh = (np.roll(h, -1) - np.roll(h, 1)) / (2 * dth)
-        steep = np.abs(dh) / h > 0.95
-        if not steep.any():
-            break
-        m = steep | np.roll(steep, 1) | np.roll(steep, -1)
-        sm = 0.25 * np.roll(h, 1) + 0.5 * h + 0.25 * np.roll(h, -1)
-        h = np.where(m, sm, h)
+    h = _limit_slope(h)
     if recipe.sea_kind == "ice":
         h = np.maximum(h, sea_abs)
         frozen = frozen | (np.abs(h - sea_abs) < 0.01)
@@ -435,6 +572,11 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
             near = _bump(theta, lm.angle, 40 / R) > 0
             rim = float(h[near].max()) - 14.0
             sea_level = np.where(near & (h < rim), np.maximum(sea_level, rim), sea_level)
+
+    # --- Ríos y lagos interiores (agua por encima del nivel del mar) ---------
+    if sea_kind == 1 and (recipe.rivers or recipe.lakes):
+        h, sea_level = _carve_hydrology(h, sea_level, theta, R, sea_abs, recipe, landmarks, rng)
+        h = _limit_slope(h)
 
     # --- Materiales -----------------------------------------------------------
     names: list[str] = []
@@ -451,8 +593,8 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
     tops = np.array([REGIONS[k].topsoil for k in keys])[region_id]
     fric = np.array([REGIONS[k].friction for k in keys])[region_id]
     if recipe.sea_kind == "water":
-        under = h < sea_abs - 1
-        surf = np.where(under, mat("sand"), surf)
+        under = sea_level > h + 1
+        surf = np.where(under, mat("um_sand" if recipe.key == "umbra" else "sand"), surf)
     if recipe.sea_kind == "ice":
         surf = np.where(frozen, mat("ice"), surf)
         fric = np.where(frozen, 0.0, fric)
@@ -461,6 +603,11 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
         surf = np.where(under, mat("basalt"), surf)
     for m in ("sand", "basalt", "ice", "snow", "deep_ice", "titan_dark", "titan_rock", "grass",
               "forest", "jungle", "shallow", "obsidian", "ash", "desert", "meadow", "titan_red"):
+        mat(m)
+    face_extra = {"selenita": ("sel_dust", "sel_crystal", "sel_glass", "sel_glow"),
+                  "ferrum": ("fe_plate", "fe_rust", "fe_dark", "fe_slag"),
+                  "umbra": ("um_soil", "um_moss", "um_sand", "um_glow")}
+    for m in face_extra.get(recipe.face, ()):
         mat(m)
 
     biome = Biome(
@@ -713,6 +860,49 @@ def make_landmark(lm: Landmark, rng) -> Decoration:
         p.append(("poly", "metal", [(-6, -1), (6, -1), (3, 18), (-3, 18)]))
         p.append(("circle", "beacon", (0, 21), 3))
         d.height = 24
+    elif k == "crystal_cathedral":
+        for x, hh, w in ((-30, 46, 7), (-16, 70, 9), (0, 104, 12), (15, 78, 9), (29, 52, 7), (40, 30, 5)):
+            p.append(("poly", "crystal", [(x - w, -3), (x + w, -3), (x + w * 0.4, hh * 0.85), (x, hh),
+                                          (x - w * 0.4, hh * 0.85)]))
+            p.append(("line", "beacon", (x, 2), (x, hh * 0.8), 1))
+        d.height = 104
+    elif k == "geode":
+        for i in range(9):
+            a = -1.1 + i * 0.275
+            x, hh = math.sin(a) * 34, 10 + rng.uniform(6, 16)
+            p.append(("poly", "crystal", [(x - 3, -2), (x + 3, -2), (x + math.sin(a) * 6, hh)]))
+        p.append(("circle", "beacon", (0, 4), 2.5))
+        d.height = 28
+    elif k == "iron_monolith":
+        p.append(("poly", "metal", [(-9, -2), (9, -2), (8, 96), (-8, 96)]))
+        p.append(("poly", "stone", [(-9, 96), (9, 96), (0, 108)]))
+        for y in (20, 44, 68):
+            p.append(("line", "beacon", (-7, y), (7, y), 1))
+        p.append(("poly", "metal", [(-22, -2), (22, -2), (18, 6), (-18, 6)]))
+        d.height = 108
+    elif k == "magnet_arch":
+        for i in range(13):
+            a = math.pi * i / 12
+            x, y = -math.cos(a) * 36, math.sin(a) * 40
+            p.append(("circle", "metal", (x, y), 4.5))
+        p.append(("line", "beacon", (-30, 20), (30, 20), 1))
+        p.append(("circle", "beacon", (0, 40), 2.5))
+        d.height = 46
+    elif k == "glow_tree":
+        hh = 80
+        p.append(("poly", "stem", [(-8, -3), (8, -3), (4, hh), (-4, hh)]))
+        for s in (-1, 1):
+            p.append(("line", "stem", (0, hh * 0.5), (s * 26, hh * 0.72), 3))
+        for _ in range(9):
+            p.append(("circle", "cap", (rng.uniform(-34, 34), hh + rng.uniform(-14, 14)), rng.uniform(8, 14)))
+        for _ in range(10):
+            p.append(("circle", "glow", (rng.uniform(-30, 30), hh + rng.uniform(-14, 14)), 1.5))
+        d.height = hh + 28
+    elif k == "obelisk":
+        p.append(("poly", "obsidian", [(-7, -2), (7, -2), (4, 64), (0, 74), (-4, 64)]))
+        p.append(("line", "cap", (0, 6), (0, 60), 1))
+        p.append(("poly", "obsidian", [(-14, -2), (14, -2), (11, 5), (-11, 5)]))
+        d.height = 74
     return d
 
 
@@ -816,5 +1006,38 @@ def build_face(world: LargeWorld, radius: float, ext_units: float, texel: float,
             off[d < cr * 0.75] -= 1
             off[d < cr * 0.4] -= 1
             off[(d >= cr) & (d < cr + 3.0)] += 1
+    elif face == "selenita":
+        f1, f2 = _grid_worley(X2 + (n2 - 0.5) * 30, Y2 + (n1 - 0.5) * 30, 46 * s, seed)
+        mat[:] = m["sel_dust"]
+        mat[n1 < 0.44] = m["sel_glass"]
+        mat[n2 > 0.6] = m["sel_crystal"]
+        vein = (f2 - f1) < 1.6
+        mat[vein & (n2 > 0.52)] = m["sel_glow"]
+        off[vein] -= 1
+        off[f1 < 9] += 1
+        clouds = fbm(X / (60 * s) + 9, Y / (30 * s) + 3, seed + 17, 4)
+        mat[clouds > 0.74] = m["cloud"]
+    elif face == "ferrum":
+        mat[:] = m["fe_plate"]
+        mat[n1 < 0.42] = m["fe_rust"]
+        mat[n1 < 0.33] = m["fe_slag"]
+        mat[n2 > 0.63] = m["fe_dark"]
+        # Bandas de placas: líneas rectas que delatan su estructura metálica.
+        band = (np.abs(((X2 + Y2 * 0.35) / (38 * s)) % 1.0 - 0.5) < 0.03) & (mat == m["fe_plate"])
+        off[band] -= 1
+        f1, f2 = _grid_worley(X2, Y2, 120 * s, seed + 3)
+        mat[((f2 - f1) < 2.0) & (mat == m["fe_plate"])] = m["fe_dark"]
+    elif face == "umbra":
+        mat[:] = m["um_soil"]
+        mat[n2 > 0.55] = m["um_moss"]
+        mat[n2 < 0.36] = m["um_sand"]
+        mat[n1 < 0.40] = m["water"]
+        mat[(n1 >= 0.40) & (n1 < 0.43)] = m["shallow"]
+        glow = (n3 > 0.72) & (n2 > 0.55) & (n1 >= 0.43)
+        mat[glow] = m["um_glow"]
+        rivers = np.abs(fbm(X / (80 * s), Y / (80 * s), seed + 51, 4) - 0.5) < 0.012
+        mat[rivers & (n1 >= 0.40)] = m["water"]
+        clouds = fbm(X / (50 * s) + 3, Y / (26 * s) + 6, seed + 61, 4)
+        mat[clouds > 0.7] = m["cloud"]
     np.clip(off, -2, 2, out=off)
     return mat, off, half

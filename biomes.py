@@ -205,6 +205,16 @@ _add(Biome(
 ))
 
 _add(Biome(
+    key="star",
+    subtitle="ESTRELLA · NO HAY SUPERFICIE",
+    core=hexramp("3a0a06", "7a1e08", "b8420c", "e8761a", "ffb040", "ffe08a"),
+    crust=hexramp("5a1408", "a0300a", "dc5c12", "ff9426", "ffc862", "fff0c0"),
+    detail=hexramp("200404", "4a0c06", "7a1c08", "a83410", "d85a1c", "ff8a30"),
+    atmosphere=(255, 190, 110),
+    style="gas",
+))
+
+_add(Biome(
     key="asteroid",
     subtitle="ASTEROIDE",
     core=hexramp("141016", "28222a", "40383e", "5a5054", "786c6c", "9a8c88"),
@@ -219,6 +229,24 @@ _add(Biome(
     mountain_width=0.7,
     decor=[("rock", 1.5)],
     decor_colors={"rock": hexramp("1a1618", "3a3436", "5e5656", "8e8480")},
+))
+
+_add(Biome(
+    key="belt",
+    subtitle="ASTEROIDE DEL CINTURÓN",
+    core=hexramp("120e0e", "241c1a", "382c26", "4e3e34", "685444", "846c56"),
+    crust=hexramp("16120e", "2a221c", "42362c", "5e4c3c", "7c6650", "9e8468"),
+    detail=hexramp("1a1a22", "30323e", "4a4e60", "686e84", "8c94aa", "b4bcd0"),
+    atmosphere=(170, 150, 130),
+    style="moon",
+    crust_thickness=2.4,
+    roughness=3.6,
+    mountains=3,
+    mountain_height=0.35,
+    mountain_width=0.6,
+    decor=[("rock", 1.8), ("crystal", 0.4)],
+    decor_colors={"rock": hexramp("1e1814", "3e3228", "64503e", "927658"),
+                  "crystal": hexramp("3a3a7a", "5a7ad0", "9ad0ff", "eaf8ff")},
 ))
 
 _add(Biome(

@@ -102,3 +102,30 @@ class Shard:
     def position(self, t: float) -> Vector2:
         bob = math.sin(t * 2.2 + self.phase) * 2.0
         return self.planet.surface_point(self.angle, self.altitude + bob)
+
+
+class ChargingPost:
+    """Punto de carga anclado a la superficie: el robot enchufa su cable aquí.
+
+    Interfaz común de los puntos de carga (postes y estaciones comerciales):
+    planet, base(), normal() y socket_pos().
+    """
+
+    HEIGHT = 9.0
+
+    def __init__(self, planet, local_angle: float, name: str = "POSTE DE CARGA"):
+        self.planet = planet
+        self.angle = local_angle
+        self.name = name
+        self.in_use = False
+
+    def base(self) -> Vector2:
+        return self.planet.surface_point(self.angle)
+
+    def normal(self) -> Vector2:
+        return self.planet.radial(self.angle)
+
+    def socket_pos(self) -> Vector2:
+        n = self.normal()
+        t = Vector2(-n.y, n.x)
+        return self.planet.surface_point(self.angle, self.HEIGHT - 2.2) + t * 1.9

@@ -8,20 +8,25 @@ import random
 import numpy as np
 from pygame.math import Vector2
 
+import lighting
 import settings as S
 import system_config as C
-from entities import Geyser, Launcher, Shard
+from belt import Belt
+from entities import ChargingPost, Geyser, Launcher, Shard
 from orbital import OrbitalSystem
 from particles import ParticleSystem
 from physics import GravityField
 from planet import Planet
 from rocks import RockSystem
+from stations import build_stations
 
 
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
-                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS):
+                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None,
+                 belt=None):
         random.seed(seed)
+        full_system = specs is None
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
         launchers = C.LAUNCHERS if launchers is None else launchers
         moon_geysers = C.MOON_GEYSERS if moon_geysers is None else moon_geysers
@@ -52,6 +57,8 @@ class World:
             self.planets.append(p)
             self.by_name[p.name] = p
 
+        self.stars = [p for p in self.planets if p.kind == "star"]
+        lighting.set_stars(self.stars)
         self.field = GravityField(self.planets)
         self.orbits = OrbitalSystem(self.planets)
         self.rocks = RockSystem(max_rocks)
@@ -77,7 +84,7 @@ class World:
         self.shards: list[Shard] = []
         rng = random.Random(seed + 5)
         for p in self.planets:
-            if p.kind == "gas":
+            if not p.solid:
                 continue
             count = shards.get(p.name, 1)
             base = rng.uniform(0, math.tau)
@@ -86,11 +93,41 @@ class World:
                 alt = rng.uniform(16, 52)
                 self.shards.append(Shard(p, ang, alt))
 
-        start = self.by_name.get("TERRA", self.planets[0])
+        # Postes de carga: uno junto a la aparición y otros repartidos (config).
+        self.chargers: list = []
+        chargers = C.CHARGING_POSTS if chargers is None else chargers
+        start = self.by_name.get("TERRA") or next((p for p in self.planets if p.solid), self.planets[0])
         self.spawn_planet = start
         self.spawn_angle = self._dry_spawn_angle(start)
+        # Estaciones comerciales (allanan su terreno) con su enchufe.
+        self.stations = build_stations(self, C.STATIONS if stations is None else stations)
+        for st in self.stations:
+            self.chargers.append(st.charger)
+        # Se aparece junto a la estación de inicio (donde espera la nave), en terreno seco.
+        home = next((st for st in self.stations if st.planet is start), None)
+        if home is not None:
+            from stations import Station
+            self.spawn_angle = self.dry_angle_near(start, home.angle - (Station.HALF_WIDTH + 36.0) / start.radius, 0.3)
+        for i, p in enumerate(self.planets):
+            self.orbits.rmax[i] = p.max_radius
+            self.orbits.radius[i] = p.collision_radius
+        for name, count in chargers.items():
+            if name not in self.by_name:
+                continue
+            p = self.by_name[name]
+            first = self.spawn_angle + 45.0 / p.radius if p is start else 0.4
+            for i in range(count):
+                ang = self.dry_angle_near(p, first + math.tau * i / count)
+                if any(st.planet is p and abs((st.angle - ang + math.pi) % math.tau - math.pi) * p.radius < 160
+                       for st in self.stations):
+                    continue
+                self.chargers.append(ChargingPost(p, ang))
+        self.ships: list = []
+        # Cinturón de asteroides (solo en el sistema completo, o si se pide).
+        belt_cfg = (C.BELT if full_system else None) if belt is None else belt
+        self.belt = Belt(belt_cfg["inner"], belt_cfg["outer"], belt_cfg.get("seed", 4242)) if belt_cfg else None
         self.time = 0.0
-        self.inventory: dict[str, int] = {}
+        self.inventory: dict[str, int] = {}     # (compatibilidad) el inventario real está en Profile
         self.discovered: set[str] = set()
         self.visited: set[str] = set()
 
@@ -110,6 +147,10 @@ class World:
                    for g in self.geysers):
                 continue
             score = -abs(planet.slope_at(a)) - abs(planet.height_at(a) - planet.radius - 8) * 0.2
+            # Preferir el lado diurno (de cara a la estrella).
+            lx, ly, _ = lighting.light_for(planet)
+            r = planet.radial(a)
+            score += 3.0 * (r.x * lx + r.y * ly)
             if score > best_score:
                 best, best_score = a, score
         return best
@@ -140,6 +181,11 @@ class World:
         self.time += dt
         for p in self.planets:
             p.update(dt)
+            for res in p.resources:
+                if res.collected and res.respawn > 0.0:
+                    res.respawn -= dt
+                    if res.respawn <= 0.0:
+                        res.collected = False
         self.orbits.step(dt, self.rocks)
         self.rocks.post_step(dt, self.planets, self.orbits)
         for g in self.geysers:
@@ -148,6 +194,10 @@ class World:
 
     def throw_rock(self, origin: Vector2, velocity: Vector2) -> int:
         return self.rocks.spawn((origin.x, origin.y), (velocity.x, velocity.y), self.orbits)
+
+    def activate_lighting(self) -> None:
+        """Vuelve a registrar las estrellas de este mundo (si se alternan varios mundos)."""
+        lighting.set_stars(self.stars)
 
     def nearest_planet(self, pos: Vector2):
         return min(self.planets, key=lambda p: p.surface_distance(pos))
@@ -171,6 +221,27 @@ class World:
     @property
     def landmarks_total(self) -> int:
         return sum(1 for _ in self.landmarks)
+
+    def can_land(self, planet) -> bool:
+        """¿Puede una nave aterrizar en este cuerpo? (superficie sólida o estación flotante)."""
+        return planet.solid or self.station_on(planet) is not None
+
+    def add_ship(self, design, planet=None, angle=None):
+        """Coloca la nave del jugador (por defecto en la plataforma de la estación de inicio)."""
+        from ships import Ship
+        if planet is None:
+            st = self.station_on(self.spawn_planet) or (self.stations[0] if self.stations else None)
+            if st is not None:
+                planet, angle = st.planet, st.pad_angle
+            else:
+                planet = self.spawn_planet
+                angle = self.dry_angle_near(planet, self.spawn_angle + 60.0 / planet.radius)
+        ship = Ship(design, planet, angle, self)
+        self.ships[:] = [ship]
+        return ship
+
+    def station_on(self, planet):
+        return next((st for st in self.stations if st.planet is planet), None)
 
     def body_positions(self) -> np.ndarray:
         return self.orbits.pos

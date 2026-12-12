@@ -3,6 +3,11 @@
 
 ![Planetary Sandbox](docs/screenshot.png)
 
+> **En desarrollo (rama `claude/interplanetary-expansion`):** naves, economía, robot,
+> Sol físico, cinturón de asteroides y tres mundos exteriores ya están implementados;
+> parte de este README aún describe la versión anterior (lanzaderas, cinco mundos).
+> Estado real, etapas completadas y próximos pasos: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
+
 Un sandbox espacial en 2D: un astronauta explora un sistema solar con **cinco
 grandes planetas** recorribles de punta a punta, lunas que **orbitan de verdad**
 (gravitación newtoniana integrada), un gigante gaseoso y asteroides. Camina

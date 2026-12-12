@@ -22,46 +22,13 @@ import math
 
 from pygame.math import Vector2
 
+import lighting
 import settings as S
+from health import Health
 from input_state import InputState
+from robot import Battery, ChargeCable, RobotRig
 from physics import (GravitySample, approach, approach_angle, perp, unit,
                      vec_angle, wrap_angle)
-
-
-class Scarf:
-    """Bufanda simulada con Verlet: puramente estética, pero física."""
-
-    SEGMENTS = 6
-    LENGTH = 2.4
-
-    def __init__(self, anchor: Vector2):
-        self.points = [Vector2(anchor) for _ in range(self.SEGMENTS)]
-        self.prev = [Vector2(anchor) for _ in range(self.SEGMENTS)]
-
-    def reset(self, anchor: Vector2) -> None:
-        for p, q in zip(self.points, self.prev):
-            p.update(anchor)
-            q.update(anchor)
-
-    def update(self, dt: float, anchor: Vector2, gravity: Vector2, side: Vector2, t: float) -> None:
-        self.points[0].update(anchor)
-        self.prev[0].update(anchor)
-        acc = gravity * 0.22
-        for i in range(1, self.SEGMENTS):
-            p = self.points[i]
-            q = self.prev[i]
-            flutter = side * math.sin(t * 9.0 + i * 0.9) * 14.0 * (i / self.SEGMENTS)
-            new = p + (p - q) * 0.93 + (acc + flutter) * dt * dt
-            q.update(p)
-            p.update(new)
-        for _ in range(3):
-            for i in range(1, self.SEGMENTS):
-                a = self.points[i - 1]
-                b = self.points[i]
-                d = b - a
-                ln = d.length()
-                if ln > 1e-6:
-                    b.update(a + d * (self.LENGTH / ln))
 
 
 class Player:
@@ -84,7 +51,12 @@ class Player:
         self.walk_phase = 0.0
         self.squash = 1.0
         self.time = 0.0
-        self.scarf = Scarf(self.pos)
+        self.rig = RobotRig()
+        self.cable = ChargeCable(self.pos)
+        self.battery = Battery()
+        self.jetting = False          # propulsores encendidos (en el aire, SALTAR otra vez)
+        self.jet_ready = False        # el salto se ha soltado desde que se despegó
+        self.move_input = 0
         # estado anterior para interpolar el render
         self.prev_pos = Vector2()
         self.prev_up_angle = self.up_angle
@@ -95,6 +67,7 @@ class Player:
         self.guide = None             # destino de una lanzadera (corrección de rumbo suave)
         self.guide_src = None
         self.ground_time = 0.0        # tiempo seguido en el suelo (las lanzaderas esperan un instante)
+        self.health = Health()
 
     # ------------------------------------------------------------------
     @property
@@ -133,8 +106,16 @@ class Player:
         self.last_planet = planet
         self.prev_pos = Vector2(self.pos)
         self.prev_up_angle = self.up_angle
-        self.scarf.reset(self.pos + n * 9)
+        self.jetting = False
+        self.cable.disconnect()
+        self.cable.reset(self.world_point(-2.6, 6.6), -n)
         self.events.append(("spawn", planet))
+
+    def world_point(self, bx: float, by: float) -> Vector2:
+        """Punto del cuerpo (x hacia delante según facing, y hacia arriba) en coordenadas de mundo."""
+        up = self.up
+        right = perp(up)
+        return self.pos + right * (bx * self.facing) + up * by
 
     def queue_jump(self) -> None:
         self.jump_buffer = S.JUMP_BUFFER
@@ -145,6 +126,7 @@ class Player:
 
     # ------------------------------------------------------------------
     def update(self, dt: float, inp: InputState, world) -> None:
+        self.move_input = inp.move
         self.prev_pos = Vector2(self.pos)
         self.prev_up_angle = self.up_angle
         self.time += dt
@@ -163,10 +145,25 @@ class Player:
             self._update_air(dt, inp, world)
 
         self.squash += (1.0 - self.squash) * min(1.0, dt * 10.0)
-        side = self.right * (-self.facing)
-        anchor = self.pos + self.up * 9.5 - self.right * (self.facing * 1.5)
-        gvec = self.gravity.vector if self.gravity.magnitude > 1 else -self.up * 300
-        self.scarf.update(dt, anchor, gvec, side, self.time)
+        self._update_systems(dt, world)
+
+    def _update_systems(self, dt: float, world) -> None:
+        """Animación procedural, batería (solar / cable) y física del cable."""
+        self.rig.update(dt, self)
+        irr = lighting.irradiance(self.pos.x, self.pos.y)
+        self.battery.recharge(S.SOLAR_RECHARGE * min(2.0, irr) * dt)
+        port = self.rig.skeleton().port
+        anchor = self.world_point(port.x, port.y)
+        gvec = self.gravity.vector if self.gravity.magnitude > 1 else -self.up * 120
+        ground = self.planet or self.gravity.dominant
+        if ground is not None and not ground.solid:
+            ground = None
+        if self.cable.update(dt, anchor, self.vel, gvec, ground):
+            self.events.append(("unplug", None))
+        self.battery.charging = self.cable.connected
+        if self.cable.connected:
+            self.battery.recharge(S.CABLE_RECHARGE * dt)
+            self.health.heal(S.CABLE_HEAL * dt)
 
     # ------------------------------------------------------------------
     def _update_ground(self, dt: float, inp: InputState) -> None:
@@ -183,7 +180,10 @@ class Player:
         fric = p.friction_at(la)
         decel_k = S.ICE_DECEL_FACTOR + (1.0 - S.ICE_DECEL_FACTOR) * fric
         accel_k = S.ICE_ACCEL_FACTOR + (1.0 - S.ICE_ACCEL_FACTOR) * fric
-        top = S.WALK_SPEED_SPRINT if getattr(inp, "sprint", False) else S.WALK_SPEED
+        sprint = getattr(inp, "sprint", False) and not self.battery.empty
+        if sprint and abs(gs) > S.WALK_SPEED * 0.5:
+            self.battery.drain(S.SPRINT_DRAIN * dt)
+        top = S.WALK_SPEED_SPRINT if sprint else S.WALK_SPEED
         if submerged:
             top *= S.WATER_WALK_FACTOR
         if move != 0:
@@ -225,6 +225,7 @@ class Player:
         self.land_lock = S.LAND_LOCK
         self.air_time = 0.0
         self.squash = 1.3
+        self.jet_ready = False
         self.events.append(("jump", p))
 
     def launch(self, velocity: Vector2, guide=None) -> None:
@@ -240,6 +241,8 @@ class Player:
         self.land_lock = S.LAND_LOCK * 2
         self.air_time = 0.0
         self.squash = 1.4
+        self.jet_ready = False
+        self.jetting = False
         self.events.append(("launch", None))
 
     def _lava_bounce(self, p, la: float) -> None:
@@ -294,7 +297,9 @@ class Player:
                 self.jump_buffer = 0.0
                 self.land_lock = S.LAND_LOCK
                 self.events.append(("swim", p))
+                self.rig.on_swim()
             self.jumping = False
+            self.jetting = False
         else:
             v_up = -self.vel.dot(down)
             mult = 1.0
@@ -305,6 +310,7 @@ class Player:
                 self.jumping = False
                 mult = S.FALL_GRAVITY
             self.vel += gvec * (mult * dt)
+            self._update_jets(dt, inp, down)
 
         # Control aéreo relativo a la orientación del personaje.
         move = inp.move
@@ -336,6 +342,28 @@ class Player:
             self.pos += step
             if self._collide(world):
                 return
+
+    def _update_jets(self, dt: float, inp: InputState, down: Vector2) -> None:
+        """Propulsores: pulsar SALTAR de nuevo en el aire y mantenerlo (consume batería)."""
+        if not inp.jump_held:
+            self.jet_ready = True
+            self.jetting = False
+            return
+        if not self.jetting:
+            if not (inp.jump_pressed and self.jet_ready and self.air_time > 0.05):
+                return
+            self.jetting = True
+            self.jumping = False
+            self.jump_buffer = 0.0
+        if not self.battery.drain(S.JET_DRAIN * dt):
+            self.jetting = False
+            return
+        thrust = (-down + self.right * (self.move_input * 0.45))
+        thrust = thrust.normalize()
+        ref = self.gravity.dominant.surface_velocity(self.pos) if self.gravity.dominant is not None else Vector2()
+        if (self.vel - ref).dot(thrust) < S.JET_MAX_SPEED:
+            self.vel += thrust * (S.JET_THRUST * dt)
+        self.events.append(("jet", None))
 
     def _steer(self, dt: float) -> None:
         """Vuelo de lanzadera: gira la velocidad hacia el destino hasta entrar en su campo."""
@@ -371,6 +399,12 @@ class Player:
             h = p.height_at(la)
             if d2 >= h * h:
                 continue
+            if p.kind == "star":
+                # Tocar la fotosfera es letal: el juego gestiona la muerte.
+                self.events.append(("star", p))
+                self.pos = p.surface_point(la, 4.0)
+                self.vel = p.surface_velocity(self.pos) + p.radial(la) * 120.0
+                return True
             if p.kind == "gas":
                 # Los gigantes gaseosos no tienen suelo: el jugador se hunde.
                 self.events.append(("gas", p))
@@ -413,6 +447,9 @@ class Player:
         self.vel = t * self.ground_speed + p.surface_velocity(self.pos)
         self.jumping = False
         self.squash = max(0.62, 1.0 - impact / 900.0)
+        self.jetting = False
+        self.jet_ready = False
+        self.rig.on_land(impact)
         first_visit = p is not self.last_planet
         self.last_planet = p
         self.events.append(("land", p, impact, first_visit))

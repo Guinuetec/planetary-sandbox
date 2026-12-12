@@ -14,8 +14,8 @@ en coordenadas polares:
     continentes, océanos, glaciares, coladas de lava, cráteres...) sale de una
     textura gruesa de LARGE_TEXEL unidades por texel, que da su identidad
     al planeta cuando se ve de lejos.
-  * La luz es una esfera iluminada por el sol del fondo, con un mínimo en el
-    lado nocturno para que la superficie siga siendo jugable.
+  * La luz es una esfera iluminada desde la estrella del sistema (lighting.py),
+    con un mínimo en el lado nocturno para que la superficie siga siendo jugable.
 
 Todo se calcula sobre la caja de pantalla del planeta con operaciones
 vectoriales (sin índices booleanos dispersos, que son lentos) y se cuantiza
@@ -28,6 +28,7 @@ import math
 import numpy as np
 import pygame
 
+import lighting
 import settings as S
 from background import BAYER4
 from procgen import fbm
@@ -71,6 +72,9 @@ class LargeBodyVisual:
             self.m_cloud = names.index("cloud")
             if rec.clouds is not None:
                 ramps[self.m_cloud] = _ramp6(rec.clouds)
+            for nm, ramp in rec.ramp_overrides.items():
+                if nm in names:
+                    ramps[names.index(nm)] = ramp
             self.has_sea = bool(self.sea_kind) and bool((self.sea > 0).any())
             self.clouds = rec.clouds is not None
             fmat, foff, half = build_face(lw, planet.radius, self.rmax + 2, self.texel, planet.seed)
@@ -191,11 +195,12 @@ class LargeBodyVisual:
         # Luz: esfera iluminada, con un mínimo nocturno.
         spin = planet.spin_angle
         cs, ss = math.cos(spin), math.sin(spin)
-        llx = np.float32(_LX * cs + _LY * ss)
-        lly = np.float32(-_LX * ss + _LY * cs)
+        LX, LY, LZ = lighting.light_for(planet)
+        llx = np.float32(LX * cs + LY * ss)
+        lly = np.float32(-LX * ss + LY * cs)
         dirl = (lx * llx + ly * lly) / r
         q = np.minimum(r * np.float32(1.0 / self.rmax), np.float32(1.0))
-        lam = q * dirl + np.sqrt(np.float32(1.0) - q * q) * np.float32(_LZ)
+        lam = q * dirl + np.sqrt(np.float32(1.0) - q * q) * np.float32(LZ)
         lam *= np.float32(0.85)
         lam += np.float32(0.15)
         np.clip(lam, 0.0, 1.0, out=lam)
