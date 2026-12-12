@@ -102,8 +102,6 @@ class HUD:
             self.draw_health(c, x, y2 + 36, info)
         if info.get("ship"):
             self.draw_ship(c, x, y2 + 59, info["ship"])
-        if info.get("dive"):
-            self.draw_dive(c, info["dive"], info["world_time"] if "world_time" in info else 0.0)
 
         # Brújula de gravedad (dirección en pantalla).
         cx, cy = x + 161, y2 + 15
@@ -155,6 +153,9 @@ class HUD:
         if info.get("orbits"):
             ry += 10
             f.draw(c, "VISTA ORBITAL", (W - 10, ry), (140, 220, 255), 1, SHADOW, "right")
+        if info.get("dive"):
+            # El indicador de profundidad empieza debajo de la columna derecha (sin solaparse).
+            self.draw_dive(c, info["dive"], info.get("world_time", 0.0), top=min(max(112, ry + 24), H - 170))
 
         # Medidor de carga del lanzamiento.
         ch = info.get("charge")
@@ -176,13 +177,14 @@ class HUD:
                 f.draw(c, self.banner_sub, (W // 2, 93), col_s, 1, SHADOW, "center")
 
         # Indicación de interacción.
+        prompt_y = H - (58 if self.show_help else 52)
         if info.get("prompt"):
-            self.draw_prompt(c, info["prompt"], H - (58 if self.show_help else 52))
+            self.draw_prompt(c, info["prompt"], prompt_y)
 
-        # Avisos.
+        # Avisos (por encima de la indicación si la hay, sin solaparse con su recuadro).
         ty = H - 40 if not self.show_help else H - 46
         if info.get("prompt"):
-            ty -= 14
+            ty = prompt_y - 14
         for text, color, life in reversed(self.toasts):
             k = min(1.0, life / 0.5)
             f.draw(c, text, (W // 2, ty), tuple(int(v * k) for v in color), 1, SHADOW, "center")
@@ -229,12 +231,12 @@ class HUD:
             tag = "CARGANDO" if info.get("battery_charging") else f"{b * 100:.0f}%"
             f.draw(c, tag, (bx + bw + 6, y), (120, 255, 180) if info.get("battery_charging") else DIM, 1, SHADOW)
 
-    def draw_dive(self, c: pygame.Surface, d: dict, t: float) -> None:
+    def draw_dive(self, c: pygame.Surface, d: dict, t: float, top: int = 112) -> None:
         """Indicador de profundidad en un gigante gaseoso: capas, profundidad nominal y presión."""
         from gasgiant import LAYERS
         f = self.font
         W, H = c.get_size()
-        gx, top, bot = W - 18, 112, H - 70
+        gx, bot = W - 18, H - 70
         lo, hi = -260.0, d["crush"] + 40.0
 
         def ty(depth):

@@ -434,6 +434,46 @@ def _limit_slope(h, limit: float = 0.95, iterations: int = 4000):
     return h
 
 
+def _settle_water(h, sea_level, sea_abs, max_rounds: int = 50):
+    """Asienta el agua tras modificar el relieve.
+
+    * Todo punto por debajo del nivel del mar vuelve a ser mar (como al generarlo).
+    * Una charca interior (lago o río) nunca supera su orilla seca más baja: si el
+      suavizado bajó una orilla, el nivel baja con ella y se vacía lo que queda por encima.
+    """
+    s = np.where(h < sea_abs, np.maximum(sea_level, sea_abs), sea_level)
+    s = np.where((s > 0) & (s <= h), 0.0, s)
+    n = len(h)
+    for _ in range(max_rounds):
+        wet = s > 0
+        if wet.all() or not wet.any():
+            break
+        changed = False
+        # Recorre cada tramo mojado contiguo empezando justo después de un punto seco.
+        start = int(np.argmin(wet))
+        i = 0
+        while i < n:
+            j = (start + i) % n
+            if not wet[j]:
+                i += 1
+                continue
+            k = i
+            while k < n and wet[(start + k) % n]:
+                k += 1
+            idx = (start + np.arange(i, k)) % n
+            left, right = (start + i - 1) % n, (start + k) % n
+            bank = min(h[left], h[right])
+            level = float(s[idx].max())
+            if level > bank and level > sea_abs + 1e-6:
+                new = max(float(bank), sea_abs) if (h[idx] < sea_abs).any() else float(bank)
+                s[idx] = np.where(h[idx] < new, new, 0.0)
+                changed = True
+            i = k
+        if not changed:
+            break
+    return s
+
+
 def _carve_hydrology(h, sea_level, theta, R, sea_abs, recipe, landmarks, rng):
     """Talla ríos (valles estrechos) y lagos (cuencas anchas) en tierra firme y los llena.
 
@@ -577,6 +617,9 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
     if sea_kind == 1 and (recipe.rivers or recipe.lakes):
         h, sea_level = _carve_hydrology(h, sea_level, theta, R, sea_abs, recipe, landmarks, rng)
         h = _limit_slope(h)
+        # El suavizado puede bajar costas por debajo del mar o de un lago ya llenado:
+        # se vuelve a asentar el agua para que nunca quede un muro de agua sobre tierra seca.
+        sea_level = _settle_water(h, sea_level, sea_abs)
 
     # --- Materiales -----------------------------------------------------------
     names: list[str] = []

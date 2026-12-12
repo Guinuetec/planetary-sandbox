@@ -211,3 +211,32 @@ def test_large_worlds_are_not_repeated():
     assert len(spans) == len(keys)
     radii = [s.radius for s in C.BODIES if s.kind == "planet"]
     assert len(set(radii)) == len(radii)
+
+
+def test_water_never_stands_above_dry_ground(world):
+    """Ningún líquido queda por encima de la orilla seca contigua (sin "muros" de agua),
+    ni siquiera junto a las plataformas allanadas de las estaciones."""
+    import numpy as np
+    for p in world.planets:
+        if p.large is None:
+            continue
+        h, s = p.large.heights, p.large.sea_level
+        wet = s > 0
+        for d in (1, -1):
+            nb = np.roll(np.arange(len(h)), -d)
+            edge = wet & ~wet[nb]
+            excess = (s - h[nb])[edge]
+            assert excess.size == 0 or excess.max() < 0.5, (p.name, float(excess.max()))
+        # Y nada seco por debajo del nivel del mar.
+        if p.large.sea_kind:
+            sea = float(s[wet].min()) if wet.any() else None
+            if sea is not None:
+                assert not ((~wet) & (h < sea - 0.5)).any(), p.name
+
+
+def test_stations_and_spawn_are_on_dry_land(world):
+    for st in world.stations:
+        pl = st.planet
+        for a in (st.angle, st.pad_angle):
+            assert pl.liquid_at(a)[1] == 0, st.name
+    assert world.spawn_planet.liquid_at(world.spawn_angle)[1] == 0

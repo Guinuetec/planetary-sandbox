@@ -183,7 +183,8 @@ class Planet:
             lw = self.large
             for i in range(i0, i1 + 1):
                 j = i % n
-                if lw.sea_level[j] > 0 and lw.sea_level[j] > h[j]:
+                # Solo se seca lo que la plataforma ha dejado por encima del agua.
+                if lw.sea_level[j] > 0 and h[j] >= lw.sea_level[j]:
                     lw.sea_level[j] = 0.0
         keep = []
         for d in self.decorations:

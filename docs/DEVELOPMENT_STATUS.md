@@ -3,7 +3,7 @@
 Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al terminar cada etapa.
 
 - Rama de trabajo: `claude/interplanetary-expansion` (creada desde `main` @ `5763305`, subida a GitHub).
-- **No hay PR todavía y no se fusiona nada en `main`**. El PR hacia `main` se abre en la preparación de la versión.
+- **No se fusiona nada en `main`**. El PR hacia `main` se abre al terminar la Etapa 9 y se actualiza con las etapas siguientes.
 - Pila: Python 3.13, pygame-ce 2.5.8, NumPy. El juego es **2D** (planetas circulares vistos de canto) y conserva esa arquitectura.
 - Pruebas: `python -m pytest -q`.
   - Sin ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`.
@@ -22,6 +22,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
 | 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
 | 8 | `3dc6b46` | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
+| 9 | (este commit) | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -95,9 +96,29 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_options.py` (9) cubre los datos dañados, el guardado y la carga, la aplicación real de cada ajuste, el cambio de tamaño de ventana, que la pantalla completa no rompe nada, el flujo completo del menú desde la pausa (volumen, reasignar, ESC durante la captura, guardado en disco, tecla nueva funcionando), restaurar teclas, el límite de FPS en el bucle y los textos de ayuda tras reasignar.
 - **Limitación**: la pantalla completa (`FULLSCREEN | SCALED`) solo se ha probado con el controlador de vídeo `dummy`, donde se activa sin error. **No se ha comprobado en un monitor real.** Si `set_mode` falla, el juego vuelve a ventana y avisa.
 
+### Etapa 9: preparación de la versión (hecha)
+
+- **README.md reescrito** (en español), verificado contra el código:
+  - instalación en Linux, macOS y Windows (PowerShell y `cmd`);
+  - dónde se guardan los archivos y las variables de entorno;
+  - controles a pie, en la nave y en los menús;
+  - minerales con su rareza, valor y dónde aparecen; naves con sus características; el sistema solar y las capas de NIMBUS;
+  - audio, ajustes, arquitectura, pruebas y problemas conocidos.
+- **Capturas nuevas** en `docs/screenshots/`: superficie, estación, ajustes, despegue, Selenita, tormentas de NIMBUS y CÉFIRO. `docs/screenshot.png` y `docs/system.png` (versión anterior) se conservan sin usar.
+- **Instalación limpia comprobada**: entorno virtual nuevo, `pip install -r requirements.txt` (pygame-ce 2.5.8, NumPy 2.5.5), 162 pruebas pasan y `main.py` arranca.
+- **Errores encontrados al revisar las capturas y corregidos**:
+  - **Muro de agua junto a PUERTO ALBA**. Tenía dos causas:
+    1. `stations.best_site` devolvía el ángulo pedido aunque estuviera bajo el agua si no encontraba sitio seco en ±0,45 rad. La estación se construía en el fondo del mar. Ahora amplía la búsqueda hasta encontrar tierra seca.
+    2. `Planet.flatten` tenía la condición invertida y borraba el agua que seguía por encima del terreno. Así quedaba una zanja seca con paredes de agua. Ahora solo seca lo que la plataforma deja por encima del agua.
+  - **Agua sobre orillas rebajadas**: el segundo `_limit_slope` (tras ríos y lagos) podía bajar orillas. Se añade `worldgen._settle_water`; en UMBRA había un caso de 0,6 u.
+  - **Avisos superpuestos** a la indicación de interacción (p. ej. "DESEMBARCO EN…" sobre "E SUBIR A…"). Los avisos van ahora encima del recuadro.
+  - **Indicador de profundidad** del gigante gaseoso superpuesto a la lista de minerales. Ahora empieza debajo de la columna derecha.
+- **Pruebas nuevas** en `tests/test_outer.py` (2): ningún líquido queda por encima de su orilla seca ni hay tierra seca bajo el nivel del mar; las estaciones, sus plataformas y la aparición están en seco.
+- La aparición en Terra cambió de sitio, porque ahora la estación está en tierra firme. Las pruebas de caminar, lado diurno y caída siguen pasando.
+
 ## Estado actual
 
-- Etapas 1–8 terminadas. 160 pruebas pasan (~2,9 min).
+- Etapas 1–9 terminadas. 162 pruebas pasan (~2,9 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -106,16 +127,16 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 |---|---|---|
 | 7 | Audio: `audio.py`, un AudioManager centralizado con efectos sintetizados con NumPy y música generativa por entorno con fundidos. Funciona sin mezclador. Solo audio original o procedural | hecha |
 | 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | hecha |
-| 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | pendiente |
+| 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | hecha |
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | pendiente |
 | 11–14 | Sin definir en la documentación anterior. Antes de empezarlas se definirán a partir de lo pendiente (ver "Problemas conocidos") y se anotarán aquí | pendiente |
 | 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 160 pruebas.
-2. Etapa 9: preparación de la versión (ver tabla).
-3. Etapa 10, y después definir las etapas 11–14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 162 pruebas.
+2. Etapa 10: pulido visual y sensación de juego (ver tabla). Incluir la cámara al empezar un descenso en NIMBUS (el planeta queda fuera de la pantalla).
+3. Después, definir las etapas 11–14.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
@@ -124,7 +145,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: en la superficie de Terra la mediana es de unos 22 ms por frame (Linux sin ventana, sin GPU). Ya era así antes del audio; se revisará en la Etapa 10.
-- **README desactualizado**: describe lanzaderas y cinco mundos. Se reescribe en la Etapa 9.
+- **Descenso en NIMBUS**: al empezar, la nave está 170 u sobre las nubes y con el zoom normal el planeta queda fuera de la pantalla. Es para la cámara de la Etapa 10.
 - **Posición de la nave no persistente**: al iniciar, la nave activa aparece en la plataforma de PUERTO ALBA (Terra).
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
