@@ -37,6 +37,6 @@ jobs:
         run: |
           export PLANETARY_SANDBOX_HOME="$RUNNER_TEMP/psandbox-home"
           python main.py --frames 300
-          test -f "$PLANETARY_SANDBOX_HOME/profile.json"
-          test -f "$PLANETARY_SANDBOX_HOME/savegame.json"
+          python -c "import sys; sys.path.insert(0, '.'); import saveslots; s = saveslots.info(1); assert s.loadable, s"
+          test -f "$PLANETARY_SANDBOX_HOME/saves/slot_1.json"
           test -f "$PLANETARY_SANDBOX_HOME/settings.json"

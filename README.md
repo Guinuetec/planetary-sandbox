@@ -59,16 +59,48 @@ En Windows, si `python` no está en el PATH, usa `py main.py`. En Windows y macO
 las pruebas y el arranque pasan en la integración continua, pero **nadie ha jugado
 todavía con una ventana real** en esos sistemas (ver *Problemas conocidos*).
 
-Al arrancar se generan y pintan los mundos (unos segundos, con pantalla de carga).
-El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
---scale 3` abre la ventana a 1920×1080. La escala también se puede cambiar en
-**Ajustes**, y `--scale` tiene prioridad sobre el valor guardado.
-`python main.py --frames 300` arranca, juega 300 frames y sale guardando
-(comprobación de arranque; la usa la integración continua).
+Al arrancar aparece el **menú principal** (NUEVA PARTIDA, CONTINUAR, CARGAR, AJUSTES,
+SALIR) sobre un fondo espacial animado. Al entrar en una partida se generan y pintan
+los mundos (unos segundos, con pantalla de carga).
 
-### Archivos del jugador
+![Menú principal](docs/screenshots/main_menu.png)
 
-El perfil (créditos, minerales, naves), la partida (`savegame.json`: dónde está tu nave y el robot, hitos descubiertos y mundos visitados) y los ajustes se guardan en JSON en:
+El juego se dibuja a 640×360 y se escala con un factor entero, que es la
+**resolución**: ×1 640×360, ×2 1280×720, ×3 1920×1080, ×4 2560×1440. Se elige en
+**Ajustes → GRÁFICOS**, también desde el menú principal. **F11** cambia entre ventana
+y **pantalla completa** en cualquier momento; en pantalla completa la imagen se
+ajusta al monitor sin deformarse. Ambas cosas se guardan. `python main.py --scale 3`
+abre la ventana a 1920×1080 (tiene prioridad sobre el valor guardado).
+
+Sin menú:
+
+- `python main.py --slot 2` juega directamente en la ranura 2 (si está vacía, empieza ahí una partida).
+- `python main.py --frames 300` juega 300 frames en la partida más reciente (o en una nueva, en la primera ranura libre) y sale guardando. Es la comprobación de arranque de la integración continua.
+
+### Partidas guardadas y archivos del jugador
+
+Hay **6 ranuras de partida**. Cada una muestra su nombre, el planeta, la fecha y la hora
+del último guardado, el tiempo jugado y los créditos.
+
+![Ranuras de partida](docs/screenshots/save_slots.png)
+
+- **NUEVA PARTIDA** pide un nombre y usa la primera ranura libre: **nunca pisa una partida**. Si están todas ocupadas, eliges una y el juego pide confirmación antes de sobrescribirla.
+- **CONTINUAR** carga la partida guardada más reciente.
+- **CARGAR** lista las ranuras: **ENTER** carga, **N** empieza una partida nueva en esa ranura (pide confirmación si está ocupada) y **SUPR** la borra (también con confirmación).
+- Una ranura **dañada** (no se puede leer) o de una **versión más nueva** del juego se muestra como tal y no se carga; se puede borrar.
+- En la pausa, **M** guarda y vuelve al menú principal, y **Q** guarda y sale.
+
+Cada ranura (`saves/slot_N.json`, formato versionado) guarda:
+
+- los créditos, minerales, celdas, naves compradas y la activa, las mejoras y el orden del inventario y de la barra rápida;
+- la nave (dónde está posada y su combustible);
+- el robot: posición, batería e integridad, y el cable si estaba enchufado (con lo tendido);
+- los hitos descubiertos, los mundos visitados, los fragmentos recogidos y los yacimientos agotados (con lo que les falta para regenerarse);
+- las visitas y ventas en cada estación, el tiempo del mundo, el tiempo jugado y la semilla del mundo (preparada para cuando se pueda elegir).
+
+La partida de versiones anteriores (`profile.json` + `savegame.json`) se copia **una vez** a la primera ranura libre como "PARTIDA ANTERIOR". Esos archivos no se borran.
+
+Las ranuras y los ajustes se guardan en JSON en:
 
 - Windows: `%APPDATA%\PlanetarySandbox`
 - macOS: `~/Library/Application Support/PlanetarySandbox`
@@ -76,8 +108,7 @@ El perfil (créditos, minerales, naves), la partida (`savegame.json`: dónde est
 
 Se guarda cada 30 s, al cerrar menús y al salir. Si sales en pleno vuelo o dentro
 del gigante gaseoso, al volver la nave está en el último sitio donde se posó y el
-robot a su lado. Para empezar una partida nueva conservando créditos y naves,
-borra `savegame.json`; un archivo dañado se ignora y la partida empieza de cero.
+robot a su lado.
 
 Variables de entorno opcionales:
 
@@ -97,11 +128,14 @@ siempre las teclas asignadas en ese momento.
 | **A / D** (o ← / →) | Caminar siguiendo la superficie |
 | **SHIFT** | Correr (gasta batería) |
 | **ESPACIO** | Saltar (mantener = más alto). En el aire, volver a pulsar enciende los **propulsores** (gastan batería). Bajo el agua: brazada |
-| **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga |
+| **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga. Si no hay nada cerca, abre o cierra el **inventario** |
 | **Q (mantener)** | Recoger cable: enrolla la holgura (o tira del cable desenchufado hacia el carrete) |
 | **X (mantener)** | Soltar cable del carrete (dejar holgura antes de alejarte) |
 | **B** | Llamar a la nave: viene sola con piloto automático hasta donde estés |
 | **I** o **TAB** | Inventario |
+| **1 – 5** | Elegir hueco de la barra rápida |
+| **Z** | Usar el objeto elegido de la barra (celda de energía: +50 de batería; robot: abre el árbol de mejoras) |
+| **U** | Árbol de mejoras |
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
 | **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería; soltar F = lanzar |
 | **O** | Vista orbital (órbitas, velocidades, esferas de influencia, trayectoria prevista) |
@@ -114,7 +148,8 @@ siempre las teclas asignadas en ese momento.
 | **H** | Mostrar u ocultar la ayuda de controles |
 | **F3** | Información de rendimiento (tiempos por frame, partículas, sombras) |
 | **R** | Volver al último lugar seguro |
-| **ESC** | Pausa. En pausa: **S** abre Ajustes y **Q** sale |
+| **ESC** | Pausa. En pausa: **S** abre Ajustes, **M** guarda y vuelve al menú principal y **Q** guarda y sale |
+| **F11** | Pantalla completa / ventana |
 
 ### En la nave
 
@@ -149,7 +184,6 @@ aterrizaje en el destino o en la plataforma de su estación.
   - despegar, subir a la nave o alejarse volando lo desenchufa, y desenchufado se recoge solo;
   - conectar tarda un segundo; con el cable básico la batería se llena en unos **10 s**, y cuanto **más cable** hay tendido **más lenta** es la carga;
   - el HUD muestra el estado (conectando, cargando, recogiendo, tensión), la longitud tendida, la reserva del carrete y la holgura.
-- Las mejoras del robot y del cable (batería, eficiencia, carga, longitud, carrete, conductor y fiabilidad) se guardan en el perfil (`upgrades.py`). La tienda para comprarlas llega en la etapa 16.
 - **Batería**:
   - correr y los propulsores la gastan;
   - se recarga sola con luz solar (despacio, nunca te deja tirado);
@@ -158,6 +192,25 @@ aterrizaje en el destino o en la plataforma de su estación.
   - se regenera tras unos segundos sin daño;
   - hacen daño el calor del Sol si te acercas demasiado, la lava (además te expulsa), la presión y los rayos dentro del gigante gaseoso.
   - Al quedarte sin integridad, el robot se reinicia en el último lugar seguro **sin perder nada**.
+
+### Inventario, barra rápida y mejoras
+
+![Inventario](docs/screenshots/inventory.png)
+
+- **Barra rápida** de 5 huecos, siempre visible abajo a la izquierda. **1–5** eligen hueco y **Z** usa el objeto.
+- **Inventario** (E sin nada cerca, I o TAB): la barra rápida y una mochila de 5×3.
+  - Arrastra con el ratón para mover un objeto (soltar sobre otro los intercambia).
+  - Con el teclado: flechas para moverte, ENTER coge y suelta, 1–5 manda el objeto a la barra. Clic derecho o Z lo usa.
+  - Cada tipo de objeto ocupa un hueco con toda su pila y su cantidad.
+  - El orden se guarda en el perfil.
+- El **robot** es un objeto más, con su propio icono. Se puede mover, pero no tirar, vender ni perder.
+- **Celdas de energía**: se compran en la pestaña SUMINISTROS de cualquier estación (¢60, máximo 5). Cada una da +50 de batería.
+- **Árbol de mejoras** (U, el botón del inventario o usar el robot). Rama **ROBOT** (capacidad de batería, eficiencia de movimiento, eficiencia de carga, blindaje de exploración) y rama **CABLE DE CARGA** (longitud máxima, velocidad de recogida, eficiencia del conductor, resistencia).
+  - Cada mejora muestra su nivel, la descripción, el valor actual y el siguiente, y su estado (disponible, sin recursos, bloqueada o máxima).
+  - Cada nivel cuesta créditos y minerales y puede exigir otras mejoras.
+  - Al comprar se aplica en el momento. Los datos están en `upgrades.py`, y añadir una rama nueva no exige tocar la interfaz.
+
+![Árbol de mejoras](docs/screenshots/upgrade_tree.png)
 
 ### Minerales y comercio
 
@@ -290,7 +343,7 @@ ESC → **S**. Los cambios se aplican al momento y se guardan al cerrar.
 
 ![Ajustes](docs/screenshots/settings.png)
 
-- **Gráficos**: escala de ventana (×1–×4), pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, información de rendimiento, efectos del gigante gaseoso (sin velo / velo / velo + bandas), densidad del cinturón, sombras y partículas ambientales (no / pocas / muchas).
+- **Gráficos**: resolución (escala de ventana ×1–×4), pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, información de rendimiento, efectos del gigante gaseoso (sin velo / velo / velo + bandas), densidad del cinturón, sombras y partículas ambientales (no / pocas / muchas).
 - **Audio**: volumen general, efectos, música y silenciar.
 - **Juego**: cámara rotativa, ayuda en pantalla, temblor de cámara y transiciones de menú.
 - **Controles**: reasignar cualquier acción o restaurar las teclas predeterminadas.
@@ -305,7 +358,10 @@ options.py        Ajustes del jugador (guardados en settings.json) y su aplicaci
 system_config.py  Cuerpos del sistema (PlanetSpec), estaciones, postes de carga, fragmentos
 storage.py        Archivos del usuario (JSON, escritura atómica)
 system_map.py     Vista de mapa: paso al sistema completo y superposición (órbitas, nombres, nave)
-savegame.py       Partida guardada: nave, robot, hitos y mundos visitados
+savegame.py       Estado de la partida: nave, robot, cable, mundo, estaciones
+saveslots.py      Ranuras de partida versionadas: listar, leer, guardar, borrar, migrar
+menu.py           Menú principal con fondo animado, ranuras, confirmaciones
+display.py        Ventana, pantalla completa y resolución
 input_state.py    Estado de entrada desacoplado de pygame (permite pruebas)
 controls.py       Acciones y teclas reasignables
 
@@ -320,6 +376,8 @@ player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, pro
 robot.py          Esqueleto y animación procedural, batería y cable corto (Verlet)
 tether.py         Cable de carga tendido por el suelo: carrete, holgura, tensión, carga según longitud
 upgrades.py       Mejoras del robot y del cable: niveles, costes, requisitos, estadísticas
+items.py          Objetos, barra rápida + rejilla (Slots), robot fijo, celdas de energía
+inventory_ui.py   Inventario con arrastrar y soltar, árbol de mejoras, barra rápida del HUD
 ships.py          Naves: despegue, crucero, aterrizaje, descenso atmosférico, rutas
 ship_designs.py   Modelos de nave y sus características
 economy.py        Minerales, inventario, precios, perfil

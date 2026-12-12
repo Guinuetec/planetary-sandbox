@@ -159,6 +159,8 @@ class Profile:
     sold: int = 0
     collected: int = 0
     upgrades: dict = field(default_factory=dict)   # {clave de mejora: nivel} (upgrades.py)
+    cells: int = 0                                  # celdas de energía (items.py)
+    slots: object = field(default_factory=lambda: _new_slots())   # barra rápida + rejilla (items.Slots)
 
     def update_capacity(self, ship_cargo: int) -> None:
         self.inventory.capacity = S.BACKPACK_CAPACITY + int(ship_cargo)
@@ -166,7 +168,8 @@ class Profile:
     def to_dict(self) -> dict:
         return {"credits": self.credits, "inventory": self.inventory.to_dict(), "owned_ships": list(self.owned_ships),
                 "active_ship": self.active_ship, "earned": self.earned, "sold": self.sold,
-                "collected": self.collected, "upgrades": dict(self.upgrades)}
+                "collected": self.collected, "upgrades": dict(self.upgrades), "cells": self.cells,
+                "slots": self.slots.to_dict()}
 
     @classmethod
     def from_dict(cls, data: dict, ship_keys) -> "Profile":
@@ -184,7 +187,19 @@ class Profile:
         p.collected = int(data.get("collected", 0))
         from upgrades import clean_levels
         p.upgrades = clean_levels(data.get("upgrades", {}))
+        from items import CELL_MAX, Slots
+        try:
+            p.cells = max(0, min(CELL_MAX, int(data.get("cells", 0))))
+        except (TypeError, ValueError):
+            p.cells = 0
+        p.slots = Slots.from_dict(data.get("slots"))
+        p.slots.sync(p)
         return p
+
+
+def _new_slots():
+    from items import Slots
+    return Slots()
 
 
 # ---------------------------------------------------------------------------

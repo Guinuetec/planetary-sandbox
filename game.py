@@ -17,7 +17,9 @@ import storage
 from audio import AudioManager
 from ship_designs import SHIPS
 from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
-from ui import InventoryUI, NavigationUI, SettingsUI, StationUI
+import items as IT
+from inventory_ui import InventoryUI, UpgradeTreeUI
+from ui import NavigationUI, SettingsUI, StationUI
 import options as opt
 import time
 from fx import Shake
@@ -64,7 +66,11 @@ ROCK_SOUNDS = {
 
 
 class Game:
-    def __init__(self, scale: int | None = None, world: World | None = None):
+    def __init__(self, scale: int | None = None, world: World | None = None, slot: int | None = None,
+                 new_name: str | None = None, audio: AudioManager | None = None, menu: bool = False):
+        """slot: ranura de partida (saveslots.py); sin ranura se usan profile.json y savegame.json.
+        new_name: empezar una partida nueva con ese nombre en la ranura (sin leer lo que hubiera).
+        menu: se ha lanzado desde el menú principal (en pausa, M vuelve a él)."""
         pygame.init()
         pygame.display.set_caption(S.TITLE)
         self.options, saved_keys = opt.load()
@@ -77,7 +83,21 @@ class Game:
         self.canvas = pygame.Surface((S.CANVAS_W, S.CANVAS_H))
         self.clock = pygame.time.Clock()
         self.hud = HUD()
-        self.audio = AudioManager(enabled=S.AUDIO_ENABLED)
+        self.audio = audio if audio is not None else AudioManager(enabled=S.AUDIO_ENABLED)
+        self.slot = slot
+        self.from_menu = menu
+        self.exit_to_menu = False
+        self.station_log: dict = {}      # visitas y ventas por estación
+        slot_data = None
+        if slot is not None:
+            import saveslots
+            slot_data = None if new_name is not None else saveslots.read(slot)
+            self.slot_meta = (slot_data["meta"] if slot_data else
+                              saveslots.new_meta(new_name or f"PARTIDA {slot}"))
+            self.playtime = float(self.slot_meta.get("playtime", 0.0))
+        else:
+            self.slot_meta = {}
+            self.playtime = 0.0
         self._step_phase = 0.0
         self.shake = Shake()
         self.ui_age = 1.0
@@ -86,12 +106,17 @@ class Game:
         self._damage_sound = 0.0
         self.bindings = Bindings(saved_keys)
         self.hud.bindings = self.bindings
-        self.profile = Profile.from_dict(storage.load_json("profile.json"), SHIPS)
+        if slot is None:
+            prof_data = storage.load_json("profile.json")
+        else:
+            prof_data = slot_data["profile"] if slot_data else {}
+        self.profile = Profile.from_dict(prof_data, SHIPS)
         self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
         self.ui = None                    # panel modal abierto (estación, inventario, ajustes)
         self.autosave_timer = 30.0
 
-        self.world = world or World(progress=lambda name, i, n: self._loading(f"GENERANDO {name}", i, n * 2))
+        seed = self.slot_meta.get("seed")
+        self.world = world or World(**({"seed": seed} if isinstance(seed, int) else {}), progress=lambda name, i, n: self._loading(f"GENERANDO {name}", i, n * 2))
         self.player = Player()
         self.camera = Camera(S.CANVAS_W, S.CANVAS_H)
         self.renderer = Renderer(self.canvas)
@@ -137,7 +162,8 @@ class Game:
         self.apply_options(window=False)
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self.apply_upgrades()
-        self.restored = savegame.restore(self, storage.load_json(savegame.FILE))
+        game_data = storage.load_json(savegame.FILE) if slot is None else (slot_data or {}).get("game", {})
+        self.restored = savegame.restore(self, game_data)
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
         self.hud.announce("PLANETARY SANDBOX", "EXPLORA EL SISTEMA · SUBE A TU NAVE (E) PARA VIAJAR")
@@ -154,15 +180,8 @@ class Game:
         mode = (o.scale, o.fullscreen)
         if mode == self._window_mode and self.window is not None:
             return ""
-        size = (S.CANVAS_W * o.scale, S.CANVAS_H * o.scale)
-        warn = ""
-        try:
-            flags = (pygame.FULLSCREEN | pygame.SCALED) if o.fullscreen else 0
-            self.window = pygame.display.set_mode(size, flags)
-        except pygame.error:
-            o.fullscreen = False
-            warn = "PANTALLA COMPLETA NO DISPONIBLE"
-            self.window = pygame.display.set_mode(size)
+        import display
+        self.window, warn = display.make_window(o)
         self.scale = o.scale
         self._window_mode = (o.scale, o.fullscreen)
         return warn
@@ -193,6 +212,12 @@ class Game:
             self.shake.trauma = 0.0
         return warn
 
+    def toggle_fullscreen(self) -> None:
+        self.options.fullscreen = not self.options.fullscreen
+        warn = self.apply_options(window=True)
+        self.save_options()
+        self.hud.toast(warn or ("PANTALLA COMPLETA" if self.options.fullscreen else "MODO VENTANA"), (180, 200, 255))
+
     def save_options(self) -> bool:
         return opt.save(self.options, self.bindings)
 
@@ -221,7 +246,8 @@ class Game:
         if e.type == pygame.QUIT:
             self.running = False
             return
-        if self.ui is not None and e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL):
+        if self.ui is not None and e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL,
+                                              pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             self.held.discard(getattr(e, "key", None))
             self.ui.handle_event(e)
             if self.ui.closed:
@@ -235,7 +261,12 @@ class Game:
             if e.key == pygame.K_ESCAPE:
                 self.paused = not self.paused
                 self.charging = False
+            elif e.key == pygame.K_F11:
+                self.toggle_fullscreen()
             elif self.paused and e.key == pygame.K_q:
+                self.running = False
+            elif self.paused and e.key == pygame.K_m and self.from_menu:
+                self.exit_to_menu = True
                 self.running = False
             elif self.paused and e.key == pygame.K_s:
                 self.open_settings()
@@ -254,9 +285,17 @@ class Game:
             elif act == "throw":
                 self.start_charge(mouse=False)
             elif act == "interact":
-                self.interact()
+                # E es contextual: si no hay nada con lo que interactuar, abre el inventario.
+                if self.interact() is None:
+                    self.open_ui(InventoryUI(self))
             elif act == "inventory":
                 self.open_ui(InventoryUI(self))
+            elif act is not None and act.startswith("hotbar"):
+                self.select_hotbar(int(act[-1]) - 1)
+            elif act == "use_item":
+                self.use_item(self.profile.slots.selected_item)
+            elif act == "upgrades":
+                self.open_ui(UpgradeTreeUI(self))
             elif act == "summon":
                 self.summon_ship()
             elif act == "fields":
@@ -346,6 +385,11 @@ class Game:
         return None
 
     def open_ui(self, panel) -> None:
+        st = getattr(panel, "station", None)
+        if isinstance(panel, StationUI) and st is not None:
+            log = self.station_log.setdefault(st.name, {"visits": 0, "sold": 0})
+            log["visits"] += 1
+        self.camera.dragging = False
         self.ui = panel
         self.ui_age = 0.0
         self.sfx("ui_open")
@@ -406,6 +450,44 @@ class Game:
         p.tether.pop_events()                 # desconexión pedida: sin aviso de "se ha soltado"
         for ch in self.world.chargers:
             ch.in_use = False
+
+    # ------------------------------------------------------------------
+    # Barra rápida, objetos y mejoras (etapa 16)
+    # ------------------------------------------------------------------
+    def select_hotbar(self, i: int) -> None:
+        sl = self.profile.slots
+        if sl.select(i):
+            self.sfx("ui_move")
+        self.hud.hotbar_t = 1.6
+
+    def use_item(self, key, from_panel=None) -> str:
+        """Usa un objeto (el activo de la barra o el elegido en el inventario)."""
+        res = IT.use(self, key)
+        msgs = {"cell": (f"+{int(IT.CELL_ENERGY)} DE BATERÍA · QUEDAN {self.profile.cells} CELDAS", (120, 255, 170)),
+                "full": ("LA BATERÍA YA ESTÁ LLENA", (180, 200, 255)),
+                "empty": ("NO TE QUEDAN CELDAS", (255, 120, 120)),
+                "mineral": ("LOS MINERALES SE VENDEN EN LAS ESTACIONES O SE GASTAN EN MEJORAS", (180, 200, 255)),
+                "none": ("HUECO VACÍO", (128, 122, 156))}
+        if res == "upgrades":
+            self.open_ui(UpgradeTreeUI(self, back=from_panel, branch="robot"))
+            return res
+        text, col = msgs[res]
+        if from_panel is not None:
+            from ui import BAD, GOOD
+            from_panel.say(text, GOOD if res == "cell" else (BAD if res == "empty" else col))
+        else:
+            self.hud.toast(text, col)
+        if res == "cell":
+            self.sfx("charge_ready")
+            self.profile.slots.sync(self.profile)
+            self.save_profile()
+        elif res == "empty":
+            self.sfx("error")
+        return res
+
+    def on_upgrade(self, key: str) -> None:
+        self.apply_upgrades()
+        self.save_profile()
 
     def apply_upgrades(self) -> None:
         """Aplica al robot y al cable las mejoras compradas (upgrades.py)."""
@@ -685,10 +767,16 @@ class Game:
     # ------------------------------------------------------------------
     def save_profile(self) -> bool:
         """Guarda el perfil y el estado de la partida (nave, robot, descubrimientos)."""
+        if self.slot is not None:
+            import saveslots
+            return saveslots.write(self.slot, saveslots.build(self))
         ok = storage.save_json("profile.json", self.profile.to_dict())
         return storage.save_json(savegame.FILE, savegame.snapshot(self)) and ok
 
     def on_trade(self, kind: str, amount: int) -> None:
+        st = getattr(self.ui, "station", None)
+        if kind == "sell" and st is not None:
+            self.station_log.setdefault(st.name, {"visits": 0, "sold": 0})["sold"] += int(amount)
         if kind in ("sell", "buy"):
             self.sfx(kind)
             self.save_profile()
@@ -1313,6 +1401,7 @@ class Game:
             "battery": p.battery.fraction,
             "battery_charging": p.battery.charging,
             "cable": self.cable_info(),
+            "profile": self.profile,
             "prompt": self.interaction_prompt(),
             "ship": self.ship_info(),
             "dive": self.dive_status(),
@@ -1342,6 +1431,10 @@ class Game:
             self.save_profile()
         if self.ui is not None and self.ui.closed:
             self.close_ui()
+        self.profile.slots.sync(self.profile)
+        if not self.paused:
+            self.playtime += real_dt
+        self.hud.hotbar_t = max(0.0, self.hud.hotbar_t - real_dt)
         if self.ui is not None:
             self.ui.update(real_dt)
             self.ui_age += real_dt
@@ -1457,7 +1550,7 @@ class Game:
             if animate:
                 self._ui_transition(before)
         elif self.paused:
-            self.hud.draw_pause(self.canvas)
+            self.hud.draw_pause(self.canvas, self.from_menu)
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)
         pygame.display.flip()
 
@@ -1475,5 +1568,7 @@ class Game:
             self.frame(dt)
         self.save_profile()
         self.save_options()
+        if self.exit_to_menu:
+            return
         self.audio.stop_all()
         pygame.quit()

@@ -32,6 +32,13 @@ ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "respawn": ("VOLVER A LUGAR SEGURO", ("r",)),
     "cable_in": ("RECOGER CABLE (MANTENER)", ("q",)),
     "cable_out": ("SOLTAR CABLE (MANTENER)", ("x",)),
+    "use_item": ("USAR OBJETO DE LA BARRA", ("z",)),
+    "upgrades": ("ÁRBOL DE MEJORAS", ("u",)),
+    "hotbar1": ("BARRA RÁPIDA 1", ("1",)),
+    "hotbar2": ("BARRA RÁPIDA 2", ("2",)),
+    "hotbar3": ("BARRA RÁPIDA 3", ("3",)),
+    "hotbar4": ("BARRA RÁPIDA 4", ("4",)),
+    "hotbar5": ("BARRA RÁPIDA 5", ("5",)),
     "perf": ("INFORMACIÓN DE RENDIMIENTO", ("f3",)),
 }
 
