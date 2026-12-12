@@ -100,7 +100,7 @@ siempre las teclas asignadas en ese momento.
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
 | **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería; soltar F = lanzar |
 | **O** | Vista orbital (órbitas, velocidades, esferas de influencia, trayectoria prevista) |
-| **M** | Vista de mapa (zoom lejano). A bordo y posado: abre la navegación |
+| **M** | Vista de mapa. Con la **rueda** se aleja hasta el **sistema entero** (centrado en el Sol, con órbitas, nombres, estaciones, la nave y su ruta). A bordo y posado: abre la navegación |
 | **Rueda del ratón**, **+ / -** | Zoom |
 | **Clic derecho y arrastrar** | Mirar alrededor (la vista vuelve sola al soltar) |
 | **Botón central**, **0** | Restablecer zoom y vista |
@@ -215,6 +215,8 @@ estaciones (y en CÉFIRO) y despacio en cualquier sitio con luz.
 
 ![Selenita y PUESTO SELENE](docs/screenshots/selenita.png)
 
+![Mapa del sistema (M y alejar con la rueda)](docs/screenshots/system_map.png)
+
 ### El gigante gaseoso NIMBUS
 
 En la navegación, NIMBUS aparece con la marca ▼ y "DESCENSO ATMOSFÉRICO": la nave
@@ -290,6 +292,7 @@ settings.py       Constantes de física, juego y render
 options.py        Ajustes del jugador (guardados en settings.json) y su aplicación
 system_config.py  Cuerpos del sistema (PlanetSpec), estaciones, postes de carga, fragmentos
 storage.py        Archivos del usuario (JSON, escritura atómica)
+system_map.py     Vista de mapa: paso al sistema completo y superposición (órbitas, nombres, nave)
 savegame.py       Partida guardada: nave, robot, hitos y mundos visitados
 input_state.py    Estado de entrada desacoplado de pygame (permite pruebas)
 controls.py       Acciones y teclas reasignables
@@ -351,7 +354,7 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 200 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 204 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin

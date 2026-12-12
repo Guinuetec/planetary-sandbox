@@ -44,7 +44,7 @@ GRAVITY_TRANSITION = 0.15   # el 2º planeta debe aportar al menos este % para h
 
 # --- Cámara ---------------------------------------------------------------
 ZOOM_DEFAULT = 1.4
-ZOOM_MIN = 0.008            # permite ver el sistema entero
+ZOOM_MIN = 0.006            # permite ver el sistema entero (vista de mapa)
 ZOOM_MAX = 2.6
 ZOOM_AIR_FACTOR = 0.8       # se aleja un poco en el aire para ver destinos
 CAM_POS_SMOOTH = 6.5

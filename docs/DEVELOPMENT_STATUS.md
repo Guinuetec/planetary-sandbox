@@ -26,6 +26,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 10 | `2de4474` | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
 | 11 | `a9beede` | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
 | 12 | `9965b74` | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
+| 13 | (pendiente de commit) | Vista de mapa hasta el sistema completo, con superposición (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -167,9 +168,22 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_belt.py` (11): rocas independientes de la densidad, zonas despejadas, choque de la nave (rotura, rebote, regeneración), 6 rutas que chocan sin esquivar y no chocan esquivando, rocas lanzadas lenta y rápida, rebote y daño del robot, cambio de densidad. `test_options` y `test_outer` usan ahora `n_gravel` (el número de rocas decorativas), porque `count` incluye las peligrosas.
 - Comprobado visualmente: el cinturón se dibuja igual y no hay saltos en el borde de las zonas despejadas.
 
+### Etapa 13: mapa del sistema completo (hecha)
+
+- **Se conserva** el comportamiento de M: abre el mapa con el zoom de antes (0,075) alrededor del jugador, y otra pulsación lo cierra y recupera el zoom. La prueba antigua `test_map_view_and_shards` pasa sin cambios.
+- **`system_map.py`** (nuevo):
+  - `fit_zoom`: el zoom con el que cabe todo el sistema (cuerpos y cinturón) con rotación 0 (≈0,0076 a 640×360). `settings.ZOOM_MIN` baja de 0,008 a 0,006 para poder llegar.
+  - `blend`: 0 con el zoom del mapa cercano, 1 con el del sistema (interpolación logarítmica suavizada). Se calcula con el zoom **real** de la cámara, así el centro se desplaza al ritmo del alejamiento y la nave no sale de la pantalla durante la transición.
+  - `camera_target`: mezcla el objetivo de la cámara (jugador o nave) con el Sol y lleva la rotación a 0 (norte arriba).
+  - `draw_overlay`: órbitas de los cuerpos principales, bordes del cinturón, punto mínimo y nombre de cada cuerpo, estaciones de superficie y flotantes, la nave (y su ruta en vuelo) y el robot. Las etiquetas no se solapan: un cuerpo principal prueba debajo, encima, derecha e izquierda; una luna sin sitio no se rotula.
+- En el mapa, la rueda no aleja más allá de 0,85 · `fit_zoom`. Al cerrar el mapa se borra el desplazamiento manual.
+- **Rendimiento** (mediana ms/frame): mapa cercano 8,6; intermedio 11,2; sistema completo 12,5.
+- **Pruebas**: `tests/test_map.py` (4): la mezcla va de 0 a 1 y es monótona; `fit_zoom` contiene todos los cuerpos; con eventos reales (M y rueda) el mapa llega al sistema centrado en el Sol con rotación 0, marca todos los cuerpos principales, las órbitas, todas las estaciones, la nave y el robot, y al cerrar vuelve al zoom y a la posición del jugador; la ruta y la nave se marcan durante un crucero.
+- Captura nueva: `docs/screenshots/system_map.png`.
+
 ## Estado actual
 
-- Etapas 1–12 terminadas. 200 pruebas pasan (~3,4 min).
+- Etapas 1–13 terminadas. 204 pruebas pasan (~4,5 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -182,15 +196,15 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | hecha |
 | 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | hecha |
 | 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | hecha |
-| 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | pendiente |
+| 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | hecha |
 | 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
 | 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 200 pruebas.
-2. Etapa 13: mapa del sistema completo (ver tabla).
-3. Después, la etapa 14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 204 pruebas.
+2. Etapa 14: verificación y robustez (ver tabla).
+3. La etapa 15 no se empieza hasta terminar la 14.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
@@ -204,7 +218,6 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
 - **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
 - **Cinturón**: solo chocan las 160 rocas grandes; la grava y el polvo son decorativos. Las rocas lanzadas no chocan entre sí.
-- **Mapa**: la vista de mapa solo se aleja alrededor del planeta actual. Etapa 13.
 - **Gigante gaseoso**:
   - el robot a pie no puede recoger minerales sólidos dentro del gas (no hay);
   - las tormentas solo existen en su capa;

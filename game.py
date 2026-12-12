@@ -11,6 +11,8 @@ from camera import Camera
 from controls import Bindings
 from economy import MINERALS, Profile
 import savegame
+import system_map
+from system_map import MAP_ZOOM
 import storage
 from audio import AudioManager
 from ship_designs import SHIPS
@@ -29,7 +31,6 @@ from rocks import Predictor
 from world import World
 
 AIM_RATE = 1.8                      # rad/s al ajustar la puntería con W/S
-MAP_ZOOM = 0.075                    # zoom de la vista de mapa (M)
 
 ROCK_EVENT_TEXT = {
     "orbit": ("ROCA EN ÓRBITA DE {}", (140, 220, 255)),
@@ -116,6 +117,7 @@ class Game:
         self.player_path = None
         self.path_timer = 0.0
         self.map_view = False
+        self.map_drawn = None
         self.saved_zoom = S.ZOOM_DEFAULT
         self.last_rock_status = ""
         self.region = ""
@@ -663,7 +665,29 @@ class Game:
             self.camera.base_zoom = MAP_ZOOM
         else:
             self.camera.base_zoom = self.saved_zoom
-        self.hud.toast("VISTA DE MAPA" if self.map_view else "VISTA CERCANA", (180, 200, 255))
+            self.camera.pan = Vector2()
+        self.hud.toast("VISTA DE MAPA · ALEJA CON LA RUEDA PARA VER EL SISTEMA" if self.map_view else "VISTA CERCANA",
+                       (180, 200, 255))
+
+    def map_fit_zoom(self) -> float:
+        return system_map.fit_zoom(self.world, S.CANVAS_W, S.CANVAS_H)
+
+    def map_blend(self) -> float:
+        """0: mapa del entorno; 1: sistema entero (según el zoom pedido)."""
+        if not self.map_view:
+            return 0.0
+        # Con el zoom real (no el pedido): el centro se desplaza al ritmo del alejamiento.
+        return system_map.blend(self.camera.zoom, self.map_fit_zoom())
+
+    def _map_target(self, pos, ang, vel):
+        """En la vista de mapa, al alejarse el centro pasa al Sol y la rotación a 0."""
+        if not self.map_view:
+            return pos, ang, vel
+        fit = self.map_fit_zoom()
+        if self.camera.base_zoom < fit * 0.85:
+            self.camera.base_zoom = fit * 0.85
+        f = self.map_blend()
+        return system_map.camera_target(pos, ang, vel, system_map.system_center(self.world), f)
 
     # ------------------------------------------------------------------
     # Lanzamiento de rocas
@@ -1283,11 +1307,13 @@ class Game:
                     # Sobre las nubes: alejar la cámara para que se vea la cima de NIMBUS.
                     fit = (S.CANVAS_H * 0.5 - 30) / (70.0 - sh.depth)
                     self.camera.base_zoom = min(saved, max(0.45, fit))
-                self.camera.update(real_dt, pos, ang, sh.vel * 0.3, sh.flying)
+                pos, ang, vel = self._map_target(pos, ang, sh.vel * 0.3)
+                self.camera.update(real_dt, pos, ang, vel, sh.flying)
                 self.camera.base_zoom = saved
             else:
                 pos, ang = self.player.render_state(alpha)
-                self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
+                pos, ang, vel = self._map_target(pos, ang, self.player.vel)
+                self.camera.update(real_dt, pos, ang, vel, not self.player.grounded)
             self.update_predictions(real_dt)
             self.hud.update(real_dt)
             self.shake.update(real_dt)
@@ -1357,6 +1383,10 @@ class Game:
                    "prediction": self.prediction}
         self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path,
                            ships=self.world.ships, hide_player=self.boarded)
+        if self.map_view:
+            self.map_drawn = system_map.draw_overlay(self.canvas, self.renderer.font, self.world, self.camera,
+                                                     self.world.time, self.ship, self.player, self.boarded,
+                                                     self.map_blend())
         info = self.hud_info()
         self.hud.draw_overlays(self.canvas, info, self.world.time)
         self.hud.draw(self.canvas, info)
