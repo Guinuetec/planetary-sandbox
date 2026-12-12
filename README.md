@@ -337,7 +337,7 @@ Si el sistema no tiene audio, el juego funciona igual, sin sonido.
 - **Sombras** tramadas de la vegetación, las estaciones, las naves y el robot, proyectadas en sentido contrario al Sol (alargadas al amanecer y al atardecer, sin sombra de noche).
 - **Partículas ambientales** según la región: nieve, ceniza y brasas, polvo, esporas, destellos.
 - La vegetación alta se mece con el viento en los planetas con atmósfera.
-- **Agua**: oleaje que se calma en la orilla, más oscura cuanto más honda, crestas claras, reflejo del Sol en la cara iluminada, espuma en la orilla y en los ríos poco hondos, y en aguas someras se ve el fondo. Los mares, lagos y ríos se quedan en su cuenca aunque pasen horas (ver "Problemas corregidos").
+- **Agua**: oleaje que se calma en la orilla, más oscura cuanto más honda, crestas claras, reflejo del Sol en la cara iluminada, espuma en la orilla y en los ríos poco hondos, y en aguas someras se ve el fondo. Los mares, lagos y ríos se quedan en su cuenca aunque pasen horas (antes se desplazaban poco a poco; corregido en la etapa 20).
 
 ![Lago en TERRA](docs/screenshots/ocean.png)
 - **Temblor de cámara** en aterrizajes duros, rayos, despegues cercanos, choques y muerte.
