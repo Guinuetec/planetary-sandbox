@@ -312,7 +312,7 @@ Petición "Three new development phases", fase 3.
 
 ## Estado actual
 
-- Etapas 1–17 terminadas. 242 pruebas pasan en Linux. La etapa 18 (taladros) solo cuando el usuario lo pida.
+- Etapas 1–17 terminadas. 242 pruebas pasan en Linux, Windows y macOS: CI run 48995448907 (commit `1be0f71`) en verde en las cuatro configuraciones, arranque con `--frames` y ranura incluido. La etapa 18 (taladros) solo cuando el usuario lo pida.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
