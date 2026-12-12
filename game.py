@@ -1072,7 +1072,21 @@ class Game:
             for k, edge in enumerate((0.0, 0.5)):
                 if (prev - edge) % 1.0 > (ph - edge) % 1.0:
                     self.sfx("step%d" % k, p.pos, 0.55)
+                    self._step_dust(p, k)
         self._step_phase = ph
+
+    def _step_dust(self, p, k: int) -> None:
+        """Polvo del suelo al apoyar el pie (más al correr); color de la corteza del planeta."""
+        speed = abs(p.ground_speed)
+        if speed < 60 or p.in_water or p.planet is None or not p.planet.solid:
+            return
+        ft = p.rig.skeleton().feet[k]
+        crust = getattr(p.planet.biome, "crust", None) or [(150, 140, 120)] * 3
+        col = crust[min(2, len(crust) - 1)]
+        n = p.up * 0.6 - p.right * (0.4 * p.facing)            # hacia arriba y hacia atrás
+        count = 4 if speed > S.WALK_SPEED * 1.08 else 2
+        self.world.particles.burst(p.world_point(ft.x - 0.6, ft.y), n, count, 18 + speed * 0.08, col,
+                                   spread=0.7, life=0.35, gravity=-p.up * 30, fade_color=crust[0])
 
     def _thunder(self) -> None:
         """Truenos de las tormentas de los gigantes gaseosos (más fuertes cuanto más cerca)."""

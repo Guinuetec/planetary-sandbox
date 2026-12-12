@@ -176,6 +176,10 @@ aterrizaje en el destino o en la plataforma de su estación.
 
 ### El robot
 
+![El robot: reposo, andar, correr, cargar y saltar](docs/screenshots/robot.png)
+
+- Robot con piezas articuladas: mochila con carrete del cable que gira, pecho con medidor de batería, visor con ojo que mira hacia donde vas, pinza de dos dedos y pies que ruedan al pisar.
+- Gira con suavidad al cambiar de sentido, hace gestos cuando está quieto (escanea, mueve la antena, cambia el peso), se agacha mientras carga y levanta polvo al correr.
 - Animación procedural: piernas con cinemática inversa cuya zancada cambia con la gravedad local, y poses para caminar, correr, saltar, nadar, deslizarse por el hielo y usar los propulsores.
 - El **cable de carga** sale de un carrete del robot y se tiende por el suelo siguiendo el relieve hasta el poste:
   - al caminar el carrete lo suelta solo; al volver queda **holgura**, que se recoge con **Q** (y X suelta más);

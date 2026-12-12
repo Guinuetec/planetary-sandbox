@@ -31,6 +31,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 | 16 | `5a0a3d7` | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
 | 17 | `218ed6b` | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
+| 19 | (ver git log) | Robot rediseñado: piezas, articulaciones, pinza, carrete, giro suave, gestos en reposo, pose de carga, polvo al pisar (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -310,9 +311,29 @@ Petición "Three new development phases", fase 3.
   - capturas `docs/screenshots/main_menu.png` y `save_slots.png`;
   - el fondo del menú tarda unos 6–8 ms por frame.
 
+### Etapa 19: rediseño visual del robot (hecha)
+
+Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sigue sin empezar, como pide la hoja de ruta.
+
+- **`robot_render.py`**: `draw_robot` rehecho con la misma silueta (cabeza de caja con visor, antena, mochila, franja naranja):
+  - mochila con **carrete** del cable (radios que giran al soltar o recoger, aro verde cuando carga) y el cable sale del eje del carrete (`PORT`);
+  - pecho achaflanado con medidor de batería de 3 segmentos (late al cargar), rejillas y remaches de cerca, columna con costillas;
+  - cabeza con barbilla, oreja con perno, visor hundido, ojo que mira hacia donde va (`look`) y parpadea, sensor ámbar secundario;
+  - brazos que se estrechan, muñequera y **pinza de dos dedos** que se abre (`grip`); hombrera naranja;
+  - piernas con pistón hidráulico, rodillera y **pie que rueda** sobre el tobillo con suela oscura;
+  - brillos aditivos pequeños (ojo, antena, carrete, propulsores); por debajo de zoom 0,7 una silueta simplificada y los detalles finos desde 1,8.
+- **`robot.py`**:
+  - **giro suave**: `turn` va de −1 a 1 en unos 0,2 s en vez de cambiar de golpe; el cuerpo se "estrecha" al girar (`turn_scale`), la pelvis baja y la cabeza se adelanta. `Player.world_point` usa ese mismo factor, así el cable sigue pegado al carrete durante el giro;
+  - **gestos en reposo** deterministas tras 1,5 s quieto: escanear, mover la antena, cambiar el peso de pierna, abrir y cerrar la pinza, mirar arriba; se cortan al moverse;
+  - **pose de carga** (agachado, cabeza baja, antena arriba) cuando está enchufado y quieto, con transición suave;
+  - al andar: el pie rueda talón-punta, balanceo lateral, antena que rebota, la pinza se cierra al correr.
+- **`game.py`**: **polvo al pisar** (`_step_dust`) en cada paso al ir rápido, del color de la corteza del planeta; no en el agua.
+- **Pruebas** `tests/test_robot_visual.py` (6): giro suave y continuidad del punto del cable, al menos 3 gestos distintos en 20 s que paran al moverse, pose y brillo de carga, rodadura de pies, carrete que gira, polvo al pisar y dibujo a zoom 0,5/1,4/2,6/6.
+- **Comprobado** sin ventana: hoja de estados × zooms (`docs/screenshots/robot.png`: reposo, andar, correr, cargar, saltar a zoom 1, 2 y 5) y recortes en el juego a zoom 1,4 y 2,6; la tira de giro muestra el paso suave.
+
 ## Estado actual
 
-- Etapas 1–17 terminadas. 242 pruebas pasan en Linux, Windows y macOS: CI run 48995448907 (commit `1be0f71`) en verde en las cuatro configuraciones, arranque con `--frames` y ranura incluido. La etapa 18 (taladros) solo cuando el usuario lo pida.
+- Etapas 1–17 y 19 terminadas. 248 pruebas pasan en Linux (las 242 hasta la etapa 17 también en Windows y macOS: CI run 48995448907). La etapa 18 (taladros) sigue sin empezar; etapas 20–24 en curso.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -331,10 +352,16 @@ Petición "Three new development phases", fase 3.
 | 16 | Barra rápida de 5 huecos (teclas 1–5), inventario 5×3 con arrastrar y soltar, el robot como objeto fijo, interfaz "Árbol de mejoras" (ramas robot y cable) que usa `upgrades.py` | hecha |
 | 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | hecha |
 | 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
+| 19 | Rediseño visual y de animación del robot (petición "Exploration & Visual Expansion") | hecha |
+| 20 | Fallo de los océanos que se mueven con el tiempo (causa raíz + pruebas) y mejor aspecto del agua | pendiente |
+| 21 | Atmósferas según la composición y árboles altos procedurales según el bioma | pendiente |
+| 22 | Escala planetaria: planetas más grandes, el Sol mayor que NIMBUS, modelo de escala documentado | pendiente |
+| 23 | Cuevas abisales de TITAN con transparencia local del planeta | pendiente |
+| 24 | Mejoras de calidad de vida: navegación, balizas, objetivos, avisos, accesibilidad | pendiente |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 242 pruebas.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 248 pruebas.
 2. Etapas 15–17 terminadas. Conviene que el usuario revise el PR #4 (sin fusionar). La etapa 18 (taladros y naves de carga) solo cuando lo pida.
 3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py` (menú) o `... python main.py --slot 1` (sin menú).
 

@@ -123,7 +123,7 @@ class Player:
         """Punto del cuerpo (x hacia delante según facing, y hacia arriba) en coordenadas de mundo."""
         up = self.up
         right = perp(up)
-        return self.pos + right * (bx * self.facing) + up * by
+        return self.pos + right * (bx * self.rig.turn_scale) + up * by
 
     def queue_jump(self) -> None:
         self.jump_buffer = S.JUMP_BUFFER

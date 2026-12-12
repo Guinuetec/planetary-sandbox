@@ -43,10 +43,16 @@ SHOULDER_Y = 9.0
 UPPER_ARM = 2.5
 FOREARM = 2.4
 HEAD_Y = 11.9
-PORT = (-2.6, 6.6)          # conector del cable en la espalda (x hacia delante)
+PORT = (-3.1, 6.4)          # buje del carrete del cable, en la mochila (x hacia delante)
 
 POSE_KEYS = ("pelvis", "lean", "head", "f0x", "f0y", "f1x", "f1y",
-             "a0s", "a0e", "a1s", "a1e", "antenna", "crouch")
+             "a0s", "a0e", "a1s", "a1e", "antenna", "crouch",
+             "f0r", "f1r", "grip", "look", "sway")
+# f0r/f1r: inclinación de cada pie (rodar talón-punta) · grip: apertura de la pinza (0–1)
+# look: hacia dónde mira el ojo dentro del visor (−1..1) · sway: desplazamiento del torso (delante/detrás)
+
+# Gestos de reposo: (duración en s, nombre). Se eligen de forma determinista a partir del tiempo.
+FIDGETS = (("scan", 2.4), ("antenna", 1.1), ("shift", 1.8), ("hand", 1.6), ("look_up", 1.8))
 
 
 def _two_bone(hip: Vector2, foot: Vector2, l1: float, l2: float, bend: float = 1.0) -> Vector2:
@@ -90,38 +96,102 @@ class RobotRig:
     RATE = 14.0         # suavizado de la pose (1/s)
 
     def __init__(self):
+        self.idle_time = 0.0
+        self.fidget = None
+        self._fidget_n = 0
         self.pose = self._target_idle(0.0, 1.0)
         self.state = "idle"
         self.land_timer = 0.0
         self.t = 0.0
         self.stroke = 0.0
         self.phase = 0.0        # fase propia del ciclo de paso (ciclos)
+        self.turn = 1.0         # orientación dibujada (−1..1): sigue a 'facing' con un giro suave
+        self.turning = 0.0      # 1 durante un giro (agacha un poco y mueve la cabeza primero)
+        self.idle_time = 0.0    # tiempo seguido en reposo (los gestos empiezan pasado un rato)
+        self.fidget = None      # (nombre, inicio, duración)
+        self._fidget_n = 0
+        self.reel_angle = 0.0   # giro del carrete de la mochila (sigue al cable)
+        self._reel_len = 0.0
+        self.charge_glow = 0.0  # 0..1 brillo del conector al cargar (con fundido)
 
     # ------------------------------------------------------------------
     @staticmethod
     def _base(**kw) -> dict:
         d = dict(pelvis=HIP_Y, lean=0.0, head=0.0, f0x=0.9, f0y=0.0, f1x=-0.9, f1y=0.0,
-                 a0s=-0.25, a0e=0.35, a1s=0.25, a1e=0.35, antenna=0.0, crouch=0.0)
+                 a0s=-0.25, a0e=0.35, a1s=0.25, a1e=0.35, antenna=0.0, crouch=0.0,
+                 f0r=0.0, f1r=0.0, grip=0.3, look=0.0, sway=0.0)
         d.update(kw)
         return d
 
     def _target_idle(self, t: float, gk: float) -> dict:
         breath = math.sin(t * 2.1) * 0.18
         look = math.sin(t * 0.37) * 0.12 + math.sin(t * 0.91) * 0.05
-        return self._base(pelvis=HIP_Y - 0.15 + breath * 0.5, head=look, antenna=math.sin(t * 1.3) * 0.15,
-                          a0s=-0.18 + breath * 0.3, a1s=0.18 - breath * 0.3)
+        d = self._base(pelvis=HIP_Y - 0.15 + breath * 0.5, head=look, antenna=math.sin(t * 1.3) * 0.15,
+                       a0s=-0.18 + breath * 0.3, a1s=0.18 - breath * 0.3, look=math.sin(t * 0.53) * 0.4,
+                       grip=0.25 + 0.1 * math.sin(t * 0.8))
+        self._apply_fidget(d, t)
+        return d
+
+    def _apply_fidget(self, d: dict, t: float) -> None:
+        """Pequeños movimientos mecánicos de reposo, uno cada pocos segundos."""
+        if self.fidget is None:
+            if self.idle_time < 1.5:
+                return
+            gap = 2.5 + (self._fidget_n * 1.7) % 2.5            # pausas distintas, sin azar
+            if self.idle_time - getattr(self, "_fidget_end", 0.0) < gap:
+                return
+            name, dur = FIDGETS[self._fidget_n % len(FIDGETS)]
+            self._fidget_n += 1
+            self.fidget = (name, self.idle_time, dur)
+        name, start, dur = self.fidget
+        k = (self.idle_time - start) / dur
+        if k >= 1.0:
+            self.fidget = None
+            self._fidget_end = self.idle_time
+            return
+        env = math.sin(math.pi * k)                            # entra y sale con suavidad
+        if name == "scan":                                     # mira a un lado y a otro
+            d["head"] += 0.35 * math.sin(k * math.tau) * env
+            d["look"] = math.sin(k * math.tau) * env
+        elif name == "antenna":                                # la antena da unos golpecitos
+            d["antenna"] += 0.5 * math.sin(k * 6 * math.pi) * env
+        elif name == "shift":                                  # cambia el peso de pie
+            d["sway"] += 0.5 * env
+            d["f0x"] += 0.4 * env
+            d["pelvis"] -= 0.25 * env
+        elif name == "hand":                                   # revisa la pinza
+            d["a0s"] = -0.18 + (1.25 - (-0.18)) * env
+            d["a0e"] = 0.35 + 1.2 * env
+            d["grip"] = 0.3 + 0.6 * abs(math.sin(k * 3 * math.pi))
+            d["head"] -= 0.25 * env
+            d["look"] = 0.8 * env
+        elif name == "look_up":                                # mira al cielo
+            d["head"] += 0.35 * env
+            d["antenna"] += 0.3 * env
+
+    def _target_charge(self, t: float) -> dict:
+        """Cargando: se relaja, baja un poco y la antena se yergue."""
+        hum = math.sin(t * 5.0) * 0.04
+        return self._base(pelvis=HIP_Y - 0.45 + hum, lean=-0.04, head=-0.12, antenna=0.25 + hum * 3,
+                          a0s=0.12, a0e=0.55, a1s=0.28, a1e=0.5, f0x=0.7, f1x=-1.0, grip=0.1,
+                          look=-0.3, crouch=0.15, sway=-0.15)
 
     def _target_walk(self, phase: float, speed01: float, run: bool, gk: float) -> dict:
         """Ciclo de paso: objetivos de pie + balanceo de brazos opuesto."""
         ph = phase * math.tau
         stride = (1.7 + 1.5 * speed01) * (1.35 if run else 1.0) / max(0.6, gk ** 0.35)
         lift = (0.9 + 0.9 * speed01) * (1.6 if run else 1.0) / max(0.6, gk ** 0.5)
-        feet = []
+        feet, rolls = [], []
         for i in (0, 1):
             p = ph + math.pi * i
             x = stride * math.sin(p)
-            y = lift * max(0.0, math.cos(p))
-            feet.append((x + (0.3 if run else 0.0), y))
+            # Levanta el pie más al principio del vuelo (despega de punta, apoya de talón).
+            c = math.cos(p)
+            y = lift * max(0.0, c) * (1.0 + 0.35 * math.sin(p))
+            feet.append((x + (0.3 if run else 0.0), max(0.0, y)))
+            # Rodar talón-punta: en el aire la punta sube al avanzar y baja al despegar.
+            # (positivo = punta arriba; al final del apoyo se levanta el talón: punta abajo).
+            rolls.append(0.45 * math.sin(p) * max(0.0, c) + 0.5 * min(0.0, math.sin(p)) * max(0.0, -c))
         bob = abs(math.cos(ph)) * (0.55 if run else 0.3)
         swing = math.sin(ph) * (1.1 if run else 0.7) * (0.6 + 0.4 * speed01)
         elbow = 1.35 if run else 0.45
@@ -129,7 +199,9 @@ class RobotRig:
                           lean=(0.22 if run else 0.07) * (0.5 + 0.5 * speed01),
                           head=-0.05, f0x=feet[0][0], f0y=feet[0][1], f1x=feet[1][0], f1y=feet[1][1],
                           a0s=-swing, a0e=elbow, a1s=swing, a1e=elbow,
-                          antenna=-0.35 * speed01 - (0.3 if run else 0.0))
+                          antenna=-0.35 * speed01 - (0.3 if run else 0.0) + 0.12 * math.sin(ph * 2),
+                          f0r=rolls[0], f1r=rolls[1], grip=0.15 if run else 0.3,
+                          look=0.5, sway=0.18 * math.sin(ph * 2))
 
     def _target_air(self, rising: bool, vy_n: float) -> dict:
         if rising:
@@ -180,6 +252,8 @@ class RobotRig:
                 state, target = "land", self._target_land(self.land_timer / 0.28)
             elif sliding:
                 state, target = "slide", self._target_slide(t, 1.0 if player.ground_speed * player.facing > 0 else -1.0)
+            elif gs <= 4 and player.battery.charging and not player.in_water:
+                state, target = "charge", self._target_charge(t)
             elif gs > 4:
                 run = gs > S.WALK_SPEED * 1.08
                 speed01 = min(1.0, gs / S.WALK_SPEED_SPRINT)
@@ -202,11 +276,42 @@ class RobotRig:
                 rising = vy > 20
                 state = "jump" if rising else "fall"
                 target = self._target_air(rising, max(0.0, -vy) / 400.0)
+        self.idle_time = self.idle_time + dt if state == "idle" else 0.0
+        if state != "idle":
+            self.fidget = None
+        # Giro: la orientación dibujada sigue a 'facing' en ~0,15 s; durante el giro
+        # el robot se agacha un poco y la cabeza se adelanta al cuerpo.
+        face = 1.0 if player.facing >= 0 else -1.0
+        prev = self.turn
+        self.turn += (face - self.turn) * (1.0 - math.exp(-16.0 * dt))
+        if abs(face - self.turn) < 0.01:
+            self.turn = face
+        self.turning = min(1.0, max(self.turning - dt * 5.0, abs(self.turn - prev) / max(dt, 1e-6) / 8.0))
+        if self.turning > 0.0:
+            target = dict(target)
+            target["pelvis"] -= 0.5 * self.turning
+            target["head"] += 0.25 * self.turning
+            target["look"] = 1.0
+        # Carrete: gira con el cable que entra o sale.
+        teth = getattr(player, "tether", None)
+        if teth is not None:
+            dl = teth.deployed - self._reel_len
+            self._reel_len = teth.deployed
+            self.reel_angle = (self.reel_angle + dl / 1.2) % math.tau
+        cg = 1.0 if player.battery.charging else 0.0
+        self.charge_glow += (cg - self.charge_glow) * min(1.0, dt * 4.0)
+
         self.state = state
         k = 1.0 - math.exp(-self.RATE * dt * (3.0 if state in ("walk", "run") else 1.0))
         pose = self.pose
         for key in POSE_KEYS:
             pose[key] += (target[key] - pose[key]) * k
+
+    @property
+    def turn_scale(self) -> float:
+        """Factor horizontal con signo para dibujar y anclar (nunca 0: el giro no aplasta del todo)."""
+        t = self.turn
+        return math.copysign(max(0.18, abs(t)), t if t != 0 else 1.0)
 
     def on_land(self, impact: float) -> None:
         if impact > 120:
@@ -219,7 +324,7 @@ class RobotRig:
     def skeleton(self) -> Skeleton:
         p = self.pose
         lean = p["lean"]
-        pelvis = Vector2(0.0, p["pelvis"])
+        pelvis = Vector2(p["sway"] * 0.5, p["pelvis"])
         up = Vector2(math.sin(lean), math.cos(lean))          # eje del torso (x delante, y arriba)
         fw = Vector2(up.y, -up.x)
         chest = pelvis + up * (SHOULDER_Y - HIP_Y)
