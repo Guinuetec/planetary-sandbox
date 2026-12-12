@@ -9,7 +9,9 @@ import pygame
 from pygame.math import Vector2
 
 from background import BAYER4
+from economy import MINERALS
 from pixelfont import PixelFont
+from ui import mineral_icon
 
 TEXT = (226, 222, 236)
 DIM = (128, 122, 156)
@@ -29,7 +31,7 @@ STATE_LABEL = {
     "water": ("BAJO EL AGUA", (120, 190, 255)),
 }
 
-CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR (OTRA VEZ EN EL AIRE: PROPULSORES) · E INTERACTUAR",
+CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR (OTRA VEZ EN EL AIRE: PROPULSORES) · E INTERACTUAR · I INVENTARIO",
             "CLIC IZQ. LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
@@ -112,9 +114,22 @@ class HUD:
         ry = 57
         f.draw(c, f"HITOS {info.get('discovered', 0)}/{info.get('landmarks_total', 0)} · MUNDOS {info.get('visited', 0)}",
                (W - 10, ry), DIM, 1, SHADOW, "right")
-        for name, cnt in sorted(info.get("inventory", {}).items()):
+        if "credits" in info:
+            ry += 12
+            f.draw(c, f"¢ {info['credits']}", (W - 10, ry), ACCENT, 1, SHADOW, "right")
             ry += 10
-            f.draw(c, f"{name} {cnt}", (W - 10, ry), TEXT, 1, SHADOW, "right")
+            full = info["cargo"] >= info["cargo_max"]
+            f.draw(c, f"CARGA {info['cargo']}/{info['cargo_max']}", (W - 10, ry), (255, 110, 110) if full else DIM, 1,
+                   SHADOW, "right")
+        items = sorted(info.get("inventory", {}).items(), key=lambda kv: -kv[1])
+        for name, cnt in items[:6]:
+            ry += 11
+            r = f.draw(c, f"{name} {cnt}", (W - 10, ry), TEXT, 1, SHADOW, "right")
+            if name in MINERALS:
+                c.blit(mineral_icon(name, 10), (r.left - 13, ry - 1))
+        if len(items) > 6:
+            ry += 10
+            f.draw(c, f"+{len(items) - 6} MÁS · I INVENTARIO", (W - 10, ry), FAINT, 1, SHADOW, "right")
         ry += 12
         f.draw(c, f"ROCAS {info.get('rocks', 0)}/{info.get('rocks_max', 0)}", (W - 10, ry), DIM, 1, SHADOW, "right")
         if info.get("rock_status"):

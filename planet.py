@@ -96,7 +96,27 @@ class Planet:
                 spec.reserved_angles, self.radius)
             self.decorations.sort(key=lambda d: d.angle)
         self.decor_angles = [d.angle for d in self.decorations]
+        self._refresh_profile()
+        self.resources = self._make_resources(rng)
 
+        # --- Gravitación newtoniana -------------------------------------
+        self.mass = float(spec.mass) if spec.mass is not None else spec.orbital_g * self.radius ** 2 / S.ORBITAL_G
+        self.mu = S.ORBITAL_G * self.mass
+        self.fixed = spec.fixed if spec.fixed is not None else spec.parent is None
+        self.soi_inner = spec.soi_inner if spec.soi_inner is not None else self.radius * 3.0 + 60
+        self.soi_outer = spec.soi_outer if spec.soi_outer is not None else self.soi_inner * 1.6
+        self.atm_height = spec.atm_height
+        self.atm_density = spec.atm_density
+        self.temperature = spec.temperature
+        self.luminosity = spec.luminosity
+        if spec.heat_radius is not None:
+            self.heat_radius = float(spec.heat_radius)
+        else:
+            self.heat_radius = self.radius * S.STAR_HEAT_FACTOR * math.sqrt(max(spec.luminosity, 0.0))
+
+    def _refresh_profile(self) -> None:
+        """Recalcula pendientes, copias escalares y radios a partir de self.heights."""
+        spec = self.spec
         self.slopes = procgen.terrain_slopes(self.heights)
         # Copias como listas de Python: el acceso escalar es mucho más rápido.
         self._h = self.heights.tolist()
@@ -113,20 +133,68 @@ class Planet:
         self.influence_radius = self.max_radius + spec.influence
         self.core_radius = self.max_radius + S.GRAVITY_CORE_BAND
 
-        # --- Gravitación newtoniana -------------------------------------
-        self.mass = float(spec.mass) if spec.mass is not None else spec.orbital_g * self.radius ** 2 / S.ORBITAL_G
-        self.mu = S.ORBITAL_G * self.mass
-        self.fixed = spec.fixed if spec.fixed is not None else spec.parent is None
-        self.soi_inner = spec.soi_inner if spec.soi_inner is not None else self.radius * 3.0 + 60
-        self.soi_outer = spec.soi_outer if spec.soi_outer is not None else self.soi_inner * 1.6
-        self.atm_height = spec.atm_height
-        self.atm_density = spec.atm_density
-        self.temperature = spec.temperature
-        self.luminosity = spec.luminosity
-        if spec.heat_radius is not None:
-            self.heat_radius = float(spec.heat_radius)
+    def _make_resources(self, rng) -> list:
+        """Yacimientos de mineral: los de la receta (mundos grandes) o unos pocos en lunas y asteroides."""
+        import random as _random
+        from economy import RECIPE_MINERALS, SMALL_BODY_MINERALS, node_amount, pick_mineral
+        from worldgen import ResourceNode
+        r = _random.Random(self.seed * 7919 + 17)
+        if self.large is not None:
+            nodes = self.large.resources
+            table = RECIPE_MINERALS.get(self.large.recipe.key, [("HIERRO", 1)])
+        elif self.solid and self.spec.biome in SMALL_BODY_MINERALS:
+            table = SMALL_BODY_MINERALS[self.spec.biome]
+            count = 2 + int(self.radius // 35)
+            nodes = []
+            for i in range(count):
+                a = (i + r.uniform(0.2, 0.8)) / count * TAU
+                nodes.append(ResourceNode(a, phase=r.uniform(0, TAU)))
         else:
-            self.heat_radius = self.radius * S.STAR_HEAT_FACTOR * math.sqrt(max(spec.luminosity, 0.0))
+            return []
+        for node in nodes:
+            node.mineral = pick_mineral(table, r)
+            node.amount = node_amount(node.mineral, r)
+        return nodes
+
+    def flatten(self, angle: float, half_width: float, lift: float = 0.0) -> float:
+        """Allana el terreno en ±half_width unidades de arco alrededor de 'angle' (local).
+
+        Se usa para las plataformas de aterrizaje y las estaciones. Devuelve la
+        altura resultante. Quita las decoraciones que quedan dentro.
+        """
+        n = self._n
+        h = self.heights
+        target = float(self.height_at(angle)) + lift
+        span = half_width / max(target, 1.0)
+        blend = span * 0.6
+        i0 = int(math.floor((angle - span - blend) / TAU * n))
+        i1 = int(math.ceil((angle + span + blend) / TAU * n))
+        for i in range(i0, i1 + 1):
+            a = i / n * TAU
+            d = abs((a - angle + math.pi) % TAU - math.pi)
+            j = i % n
+            if d <= span:
+                h[j] = target
+            elif d <= span + blend:
+                k = (d - span) / blend
+                k = k * k * (3 - 2 * k)
+                h[j] = target * (1 - k) + h[j] * k
+        if self.large is not None:
+            lw = self.large
+            for i in range(i0, i1 + 1):
+                j = i % n
+                if lw.sea_level[j] > 0 and lw.sea_level[j] > h[j]:
+                    lw.sea_level[j] = 0.0
+        keep = []
+        for d in self.decorations:
+            if abs((d.angle - angle + math.pi) % TAU - math.pi) > span + blend * 0.5:
+                keep.append(d)
+        self.decorations[:] = keep
+        if self.large is not None and self.large.decorations is not self.decorations:
+            self.large.decorations[:] = keep
+        self.decor_angles = [d.angle for d in self.decorations]
+        self._refresh_profile()
+        return target
 
     @property
     def solid(self) -> bool:

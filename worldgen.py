@@ -227,7 +227,7 @@ RECIPES = {
          ("verdant_hills", 0.12), ("flower_fields", 0.08), ("jungle", 0.10), ("deep_forest", 0.10)],
         "water", -6.0, (140, 255, 170), 24.0, (230, 250, 236),
         [("mother_tree", "jungle", "ÁRBOL MADRE"), ("stone_circle", "meadow", "CÍRCULO DE PIEDRA")],
-        ("SEMILLAS", hexramp("3a4a10", "7a9a20", "c0e040", "f0ffa0")), 18, "verdant"),
+        ("JADE", hexramp("0e3a24", "1f7a4a", "4cc47a", "b8ffd0")), 18, "verdant"),
     "titan": Recipe(
         "titan", "MUNDO ROCOSO COLOSAL",
         [("highlands", 0.16), ("crater_field", 0.18), ("canyon", 0.12), ("giant_mountains", 0.18),
@@ -254,6 +254,9 @@ class ResourceNode:
     angle: float
     collected: bool = False
     phase: float = 0.0
+    mineral: str = ""          # clave de economy.MINERALS (se asigna al crear el planeta)
+    amount: int = 1            # unidades por recogida
+    respawn: float = 0.0       # s restantes hasta volver a estar disponible
 
 
 @dataclass

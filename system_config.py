@@ -121,3 +121,14 @@ SHARDS_PER_BODY = {
 # Postes de carga para el cable del robot (cuerpo: cantidad). Las estaciones
 # comerciales también tienen enchufe. Los mundos remotos no tienen ninguno.
 CHARGING_POSTS = {"TERRA": 3, "VERDANT": 2, "TITAN": 2, "CRYON": 1, "IGNIS": 1}
+
+# Estaciones comerciales. 'demand' multiplica el precio base de cada mineral
+# (>1: aquí se paga mejor). Los planetas sin entrada no tienen estación.
+STATIONS = [
+    {"body": "TERRA", "name": "PUERTO ALBA",
+     "demand": {"OBSIDIANA": 1.3, "HIELO AZUL": 1.25, "AZUFRE": 1.2, "COBRE": 0.8}},
+    {"body": "VERDANT", "name": "MERCADO VERDE",
+     "demand": {"HIERRO": 1.3, "TITANIO": 1.2, "AZUFRE": 1.15, "JADE": 0.75}},
+    {"body": "TITAN", "name": "FORJA TITÁN",
+     "demand": {"JADE": 1.35, "CUARZO": 1.2, "HIELO AZUL": 1.2, "HIERRO": 0.7, "TITANIO": 0.85}},
+]

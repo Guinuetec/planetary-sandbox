@@ -17,11 +17,12 @@ from particles import ParticleSystem
 from physics import GravityField
 from planet import Planet
 from rocks import RockSystem
+from stations import build_stations
 
 
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
-                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None):
+                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None):
         random.seed(seed)
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
         launchers = C.LAUNCHERS if launchers is None else launchers
@@ -95,6 +96,13 @@ class World:
         start = self.by_name.get("TERRA") or next((p for p in self.planets if p.solid), self.planets[0])
         self.spawn_planet = start
         self.spawn_angle = self._dry_spawn_angle(start)
+        # Estaciones comerciales (allanan su terreno) con su enchufe.
+        self.stations = build_stations(self, C.STATIONS if stations is None else stations)
+        for st in self.stations:
+            self.chargers.append(st.charger)
+        for i, p in enumerate(self.planets):
+            self.orbits.rmax[i] = p.max_radius
+            self.orbits.radius[i] = p.collision_radius
         for name, count in chargers.items():
             if name not in self.by_name:
                 continue
@@ -102,9 +110,12 @@ class World:
             first = self.spawn_angle + 45.0 / p.radius if p is start else 0.4
             for i in range(count):
                 ang = self.dry_angle_near(p, first + math.tau * i / count)
+                if any(st.planet is p and abs((st.angle - ang + math.pi) % math.tau - math.pi) * p.radius < 160
+                       for st in self.stations):
+                    continue
                 self.chargers.append(ChargingPost(p, ang))
         self.time = 0.0
-        self.inventory: dict[str, int] = {}
+        self.inventory: dict[str, int] = {}     # (compatibilidad) el inventario real está en Profile
         self.discovered: set[str] = set()
         self.visited: set[str] = set()
 
@@ -158,6 +169,11 @@ class World:
         self.time += dt
         for p in self.planets:
             p.update(dt)
+            for res in p.resources:
+                if res.collected and res.respawn > 0.0:
+                    res.respawn -= dt
+                    if res.respawn <= 0.0:
+                        res.collected = False
         self.orbits.step(dt, self.rocks)
         self.rocks.post_step(dt, self.planets, self.orbits)
         for g in self.geysers:
@@ -193,6 +209,9 @@ class World:
     @property
     def landmarks_total(self) -> int:
         return sum(1 for _ in self.landmarks)
+
+    def station_on(self, planet):
+        return next((st for st in self.stations if st.planet is planet), None)
 
     def body_positions(self) -> np.ndarray:
         return self.orbits.pos

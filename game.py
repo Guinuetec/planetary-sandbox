@@ -9,6 +9,10 @@ from pygame.math import Vector2
 import settings as S
 from camera import Camera
 from controls import Bindings
+from economy import MINERALS, Profile
+import storage
+from ship_designs import SHIPS
+from ui import InventoryUI, StationUI
 from health import environment_damage, star_heat
 from hud import HUD
 from input_state import InputState
@@ -47,6 +51,10 @@ class Game:
         self.clock = pygame.time.Clock()
         self.hud = HUD()
         self.bindings = Bindings()
+        self.profile = Profile.from_dict(storage.load_json("profile.json"), SHIPS)
+        self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
+        self.ui = None                    # panel modal abierto (estación, inventario, ajustes)
+        self.autosave_timer = 30.0
 
         self.world = world or World(progress=lambda name, i, n: self._loading(f"GENERANDO {name}", i, n * 2))
         self.player = Player()
@@ -108,6 +116,15 @@ class Game:
     def handle_event(self, e: pygame.event.Event) -> None:
         if e.type == pygame.QUIT:
             self.running = False
+            return
+        if self.ui is not None and e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL):
+            self.held.discard(getattr(e, "key", None))
+            self.ui.handle_event(e)
+            if self.ui.closed:
+                self.close_ui()
+            return
+        if e.type == pygame.QUIT:
+            self.running = False
         elif e.type == pygame.KEYDOWN:
             self.held.add(e.key)
             act = self.bindings.action_for(e.key)
@@ -131,6 +148,8 @@ class Game:
                 self.start_charge(mouse=False)
             elif act == "interact":
                 self.interact()
+            elif act == "inventory":
+                self.open_ui(InventoryUI(self))
             elif act == "fields":
                 self.renderer.show_fields = not self.renderer.show_fields
             elif act == "orbits":
@@ -202,9 +221,30 @@ class Game:
                 best, best_d = ch, d
         return best
 
+    def nearest_terminal(self):
+        p = self.player
+        for st in self.world.stations:
+            if (p.planet is st.planet or p.planet is None) and st.near_terminal(p.body_center, S.STATION_REACH):
+                return st
+        return None
+
+    def open_ui(self, panel) -> None:
+        self.ui = panel
+        self.held.clear()
+        self.charging = False
+
+    def close_ui(self) -> None:
+        self.ui = None
+        self.held.clear()
+        self.save_profile()
+
     def interact(self) -> str | None:
         """Acción contextual. Devuelve qué se ha hecho (útil para pruebas)."""
         p = self.player
+        st = self.nearest_terminal()
+        if st is not None and p.grounded:
+            self.open_ui(StationUI(self, st))
+            return "station"
         if p.cable.connected:
             self._unplug()
             self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
@@ -229,11 +269,28 @@ class Game:
     def interaction_prompt(self) -> str:
         p = self.player
         key = self.bindings.label("interact")
+        st = self.nearest_terminal()
+        if st is not None and p.grounded:
+            return f"{key} TERMINAL DE {st.name}"
         if p.cable.connected:
             return f"{key} DESCONECTAR CABLE"
         if self.nearest_charger() is not None:
             return f"{key} CONECTAR CABLE DE CARGA"
         return ""
+
+    # ------------------------------------------------------------------
+    # Economía
+    # ------------------------------------------------------------------
+    def save_profile(self) -> bool:
+        return storage.save_json("profile.json", self.profile.to_dict())
+
+    def on_trade(self, kind: str, amount: int) -> None:
+        if kind in ("sell", "buy"):
+            self.save_profile()
+
+    def on_active_ship_changed(self, station=None) -> None:
+        self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
+        self.save_profile()
 
     def toggle_map(self) -> None:
         self.map_view = not self.map_view
@@ -383,35 +440,30 @@ class Game:
         self.hud.announce("SISTEMAS CRÍTICOS", DEATH_TEXT.get(cause, "UNIDAD DESTRUIDA") + " · REINICIANDO")
 
     def _explore(self, p) -> None:
-        """Recursos, hitos y regiones de los mundos grandes."""
+        """Yacimientos de mineral, hitos y regiones."""
         planet = p.planet or p.gravity.dominant
-        if planet is None or planet.large is None:
-            if p.planet is not None:
-                self.region = p.planet.biome.subtitle
+        if planet is None:
             return
+        if p.planet is not None and planet.large is None:
+            self.region = planet.biome.subtitle
         la = planet.local_angle_of(p.pos)
+        r_surf = planet.height_at(la)
+        alt = (p.pos - planet.center).length() - r_surf
+        if planet.resources and alt < 16:
+            for res in planet.resources:
+                if res.collected:
+                    continue
+                da = abs((res.angle - la + math.pi) % math.tau - math.pi) * r_surf
+                if da < S.RESOURCE_PICK_RADIUS:
+                    self.collect(planet, res)
+        if planet.large is None:
+            return
         if p.planet is not None:
             reg = planet.region_name_at(p.local_angle)
             if reg != self.region:
                 self.region = reg
             if not p.in_water:
                 self.safe_spot = (planet, p.local_angle)
-        alt = (p.pos - planet.center).length() - planet.height_at(la)
-        r_surf = planet.height_at(la)
-        for res in planet.large.resources:
-            if res.collected:
-                continue
-            da = abs((res.angle - la + math.pi) % math.tau - math.pi) * r_surf
-            if da < S.RESOURCE_PICK_RADIUS and alt < 16:
-                res.collected = True
-                name = planet.large.recipe.resource[0]
-                inv = self.world.inventory
-                inv[name] = inv.get(name, 0) + 1
-                pos = planet.surface_point(res.angle, 3)
-                ramp = planet.large.recipe.resource[1]
-                self.world.particles.burst(pos, planet.radial(res.angle), 12, 70, ramp[3],
-                                           spread=1.2, life=0.5, fade_color=ramp[0])
-                self.hud.toast(f"+1 {name}  ({inv[name]})", ramp[3])
         for lm in planet.large.landmarks:
             if lm.discovered:
                 continue
@@ -421,6 +473,28 @@ class Game:
                 self.world.discovered.add(lm.name)
                 n, tot = len(self.world.discovered), self.world.landmarks_total
                 self.hud.announce(lm.name, f"HITO DESCUBIERTO EN {planet.name} · {n}/{tot}")
+
+    def collect(self, planet, res) -> int:
+        """Recoge un yacimiento; devuelve las unidades guardadas (0 si el inventario está lleno)."""
+        inv = self.profile.inventory
+        m = MINERALS[res.mineral]
+        got = inv.add(res.mineral, res.amount)
+        if got <= 0:
+            if self.world.time - getattr(self, "_full_warned", -99.0) > 3.0:
+                self._full_warned = self.world.time
+                self.hud.toast("INVENTARIO LLENO · VENDE EN UNA ESTACIÓN", (255, 120, 120))
+            return 0
+        res.collected = True
+        res.respawn = S.RESOURCE_RESPAWN
+        self.profile.collected += got
+        pos = planet.surface_point(res.angle, 3)
+        self.world.particles.burst(pos, planet.radial(res.angle), 12, 70, m.ramp[3],
+                                   spread=1.2, life=0.5, fade_color=m.ramp[0])
+        lost = res.amount - got
+        self.hud.toast(f"+{got} {m.name}  ({inv.count(res.mineral)})" + (f" · {lost} NO CABEN" if lost else ""),
+                       m.ramp[3])
+        self.world.inventory = dict(inv.items)
+        return got
 
     def _handle_player_events(self) -> None:
         p = self.player
@@ -569,7 +643,10 @@ class Game:
             "shards_total": w.shards_total,
             "cam_rotate": self.camera.rotate_with_player,
             "zoom": self.camera.zoom,
-            "inventory": w.inventory,
+            "inventory": self.profile.inventory.items,
+            "credits": self.profile.credits,
+            "cargo": self.profile.inventory.count(),
+            "cargo_max": self.profile.inventory.capacity,
             "discovered": len(w.discovered),
             "landmarks_total": w.landmarks_total,
             "visited": len(w.visited),
@@ -592,7 +669,14 @@ class Game:
     def frame(self, real_dt: float) -> None:
         """Avanza un frame completo: eventos ya procesados, simula y dibuja."""
         real_dt = min(real_dt, S.MAX_FRAME_DT)
-        if not self.paused:
+        self.autosave_timer -= real_dt
+        if self.autosave_timer <= 0:
+            self.autosave_timer = 30.0
+            self.save_profile()
+        if self.ui is not None:
+            self.ui.update(real_dt)
+            alpha = 1.0
+        elif not self.paused:
             self.accumulator += real_dt
             while self.accumulator >= self.step_dt:
                 self.step(self.step_dt, self.build_input())
@@ -616,7 +700,9 @@ class Game:
         info = self.hud_info()
         self.hud.draw_overlays(self.canvas, info, self.world.time)
         self.hud.draw(self.canvas, info)
-        if self.paused:
+        if self.ui is not None:
+            self.ui.draw(self.canvas, self.world.time)
+        elif self.paused:
             self.hud.draw_pause(self.canvas)
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)
         pygame.display.flip()
@@ -629,4 +715,5 @@ class Game:
             dt = self.clock.tick(S.FPS_CAP) / 1000.0
             self.fps = self.clock.get_fps()
             self.frame(dt)
+        self.save_profile()
         pygame.quit()

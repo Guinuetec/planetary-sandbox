@@ -125,3 +125,10 @@ SOLAR_RECHARGE = 0.6        # energía/s con luz solar de referencia (nunca te d
 CABLE_RECHARGE = 25.0       # energía/s enchufado a un punto de carga
 CABLE_HEAL = 8.0            # salud/s enchufado
 CHARGE_REACH = 16.0         # distancia máxima para enchufar el cable (u)
+
+# --- Economía -------------------------------------------------------------------
+BACKPACK_CAPACITY = 30      # unidades de mineral que lleva el robot (más la bodega de la nave)
+START_CREDITS = 0
+STARTER_SHIP = "GORRION"
+RESOURCE_RESPAWN = 300.0    # s hasta que un yacimiento agotado vuelve a dar mineral
+STATION_REACH = 16.0        # distancia al terminal para abrir el comercio

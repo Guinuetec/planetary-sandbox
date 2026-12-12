@@ -11,6 +11,7 @@ from background import Background
 from orbital import conic_points, orbital_elements
 from pixelfont import PixelFont
 import lighting
+from economy import MINERALS
 from planet_render import PlanetRenderer
 from robot_render import draw_robot
 from rocks import FLYING
@@ -69,13 +70,15 @@ class Renderer:
                 self._draw_launcher(g, cam, t)
             else:
                 self._draw_geyser(g, cam, t)
+        for st in world.stations:
+            self._draw_station(st, cam, t)
         for ch in world.chargers:
             self._draw_charger(ch, cam, t)
         for s in world.shards:
             if not s.collected:
                 self._draw_shard(s, cam, t)
         for p in world.planets:
-            if p.large is not None:
+            if p.resources:
                 self._draw_resources(p, cam, t)
 
         self._draw_rocks(world.rocks, cam)
@@ -304,6 +307,7 @@ class Renderer:
         pygame.draw.circle(c, col, (int(tip[0]), int(tip[1])), max(1, int(1.0 * z)))
 
     def _draw_resources(self, planet, cam, t: float) -> None:
+        """Yacimientos: cristal/pepita brillante con el color de su mineral."""
         c = self.canvas
         W, H = c.get_size()
         z = cam.zoom
@@ -313,26 +317,106 @@ class Renderer:
         reach = (planet.max_radius + 20) * z
         if sc.x + reach < 0 or sc.x - reach > W or sc.y + reach < 0 or sc.y - reach > H:
             return
-        ramp = planet.large.recipe.resource[1]
-        for res in planet.large.resources:
+        for res in planet.resources:
             if res.collected:
                 continue
+            m = MINERALS.get(res.mineral)
+            ramp = m.ramp if m else ((60, 60, 60), (120, 120, 120), (180, 180, 180), (240, 240, 240))
             bob = math.sin(t * 2.0 + res.phase) * 1.2
             s = cam.world_to_screen(planet.surface_point(res.angle, 4.0 + bob))
             if not (-8 < s.x < W + 8 and -8 < s.y < H + 8):
                 continue
             up = cam.world_vec_to_screen(planet.radial(res.angle))
             rt = Vector2(-up.y, up.x)
-            h = 3.4 * z
-            w = 2.4 * z
+            big = 1.0 + 0.25 * (m.rarity if m else 0)
+            h = 3.4 * z * big
+            w = 2.4 * z * big
             pts = [s + up * h, s + rt * w, s - up * h * 0.6, s - rt * w]
             pygame.draw.polygon(c, OUTLINE, _grow(pts, 1.0))
             pygame.draw.polygon(c, ramp[2], pts)
             pygame.draw.polygon(c, ramp[3], [s + up * h, s + rt * w, s])
-            if (int(t * 3 + res.phase) % 3) == 0:
+            if (int(t * 3 + res.phase) % 3) == 0 or (m and m.rarity >= 2):
                 q = s + up * (h + 2 + z)
                 if 0 <= q.x < W and 0 <= q.y < H:
                     c.set_at((int(q.x), int(q.y)), ramp[3])
+
+    def _draw_station(self, st, cam, t: float) -> None:
+        """Estación comercial: plataforma, edificio, torre de comunicaciones y terminal."""
+        c = self.canvas
+        z = cam.zoom
+        W, H = c.get_size()
+        sc = cam.world_to_screen(st.point(st.angle))
+        reach = 140 * z
+        if not (-reach < sc.x < W + reach and -reach < sc.y < H + reach):
+            return
+        planet = st.planet
+        R = max(st.ground, 1.0)
+
+        def frame(local_angle):
+            base = cam.world_to_screen(st.point(local_angle))
+            n = cam.world_vec_to_screen(planet.radial(local_angle))
+            r = Vector2(-n.y, n.x)
+            return base, n, r
+
+        def poly(local_angle, pts, col, outline=True):
+            base, n, r = frame(local_angle)
+            sp = [(base.x + (r.x * x + n.x * y) * z, base.y + (r.y * x + n.y * y) * z) for x, y in pts]
+            if outline:
+                pygame.draw.polygon(c, OUTLINE, _grow(sp, 1.0))
+            pygame.draw.polygon(c, col, sp)
+            return base, n, r
+
+        if z < 0.12:
+            pygame.draw.circle(c, (110, 220, 255), (int(sc.x), int(sc.y)), 2)
+            return
+        lx, ly, _ = lighting.light_dir(st.point(st.angle).x, st.point(st.angle).y)
+        lit = 0.5 + 0.5 * planet.radial(st.angle).dot(Vector2(lx, ly))
+        wall = [(54, 58, 76), (84, 92, 114), (126, 136, 158)][2 if lit > 0.6 else (1 if lit > 0.3 else 0)]
+        # Plataforma de aterrizaje (sobre pilares).
+        pad = [(-26, 0), (26, 0), (24, 3.2), (-24, 3.2)]
+        poly(st.pad_angle, [(-20, -1), (20, -1), (18, 1), (-18, 1)], (40, 42, 56))
+        poly(st.pad_angle, pad, (70, 76, 94))
+        base, n, r = frame(st.pad_angle)
+        for i in range(-3, 4):
+            on = (int(t * 3) + i) % 7 == 0
+            q = base + (r * (i * 7.0) + n * 3.4) * z
+            c.set_at((int(q.x), int(q.y)), (255, 200, 90) if on else (110, 90, 60))
+        if z > 0.5:
+            self.font.draw(c, "H", (int(base.x + n.x * 1.6 * z), int(base.y + n.y * 1.6 * z) - 3), (230, 200, 120), 1,
+                           None, "center")
+        # Edificio principal (cúpula + cuerpo).
+        hall = [(-22, 0), (22, 0), (22, 16), (16, 22), (-16, 22), (-22, 16)]
+        poly(st.hall_angle, hall, wall)
+        poly(st.hall_angle, [(-22, 0), (22, 0), (22, 4), (-22, 4)], (40, 44, 60), False)
+        base, n, r = frame(st.hall_angle)
+        for i in range(-2, 3):
+            win = [(i * 7 - 2, 9), (i * 7 + 2, 9), (i * 7 + 2, 13), (i * 7 - 2, 13)]
+            glow = (255, 214, 140) if (i + int(t * 0.5 + st.lights_phase)) % 4 else (180, 140, 90)
+            poly(st.hall_angle, win, glow, False)
+        dome_c = base + n * 22 * z
+        pygame.draw.circle(c, OUTLINE, (int(dome_c.x), int(dome_c.y)), max(2, int(9 * z)) + 1)
+        pygame.draw.circle(c, (90, 160, 200), (int(dome_c.x), int(dome_c.y)), max(2, int(9 * z)))
+        hl = dome_c + (n * 3 - r * 3) * z
+        pygame.draw.circle(c, (170, 230, 255), (int(hl.x), int(hl.y)), max(1, int(2.5 * z)))
+        # Torre de comunicaciones con baliza.
+        ta = st.hall_angle - 30 / R
+        poly(ta, [(-2, 0), (2, 0), (1, 40), (-1, 40)], (120, 128, 146))
+        poly(ta, [(-6, 26), (6, 26), (5, 29), (-5, 29)], (232, 132, 38))
+        base, n, r = frame(ta)
+        tip = base + n * 42 * z
+        blink = int(t * 1.5) % 2 == 0
+        pygame.draw.circle(c, (255, 90, 90) if blink else (110, 30, 30), (int(tip.x), int(tip.y)), max(1, int(1.6 * z)))
+        # Terminal (punto de interacción).
+        poly(st.terminal_angle, [(-4, 0), (4, 0), (4, 11), (-4, 11)], (60, 66, 84))
+        poly(st.terminal_angle, [(-3, 6), (3, 6), (3, 10), (-3, 10)], (40, 120, 150), False)
+        base, n, r = frame(st.terminal_angle)
+        scan = (t * 0.8) % 1.0
+        a = base + (n * (6 + 4 * scan) - r * 3) * z
+        b = base + (n * (6 + 4 * scan) + r * 3) * z
+        pygame.draw.line(c, (140, 240, 255), a, b, 1)
+        if z > 0.45:
+            lab = base + n * 26 * z
+            self.font.draw(c, st.name, (int(lab.x), int(lab.y)), (140, 230, 255), 1, OUTLINE, "center")
 
     # ------------------------------------------------------------------
     def _draw_particles(self, ps, cam) -> None:
