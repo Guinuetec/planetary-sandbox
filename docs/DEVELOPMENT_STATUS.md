@@ -27,6 +27,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 11 | `a9beede` | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
 | 12 | `9965b74` | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
 | 13 | `1306fe4` | Vista de mapa hasta el sistema completo, con superposición (ver abajo) |
+| 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -181,9 +182,22 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_map.py` (4): la mezcla va de 0 a 1 y es monótona; `fit_zoom` contiene todos los cuerpos; con eventos reales (M y rueda) el mapa llega al sistema centrado en el Sol con rotación 0, marca todos los cuerpos principales, las órbitas, todas las estaciones, la nave y el robot, y al cerrar vuelve al zoom y a la posición del jugador; la ruta y la nave se marcan durante un crucero.
 - Captura nueva: `docs/screenshots/system_map.png`.
 
+### Etapa 14: verificación y robustez (hecha)
+
+- **Pendientes caminables**: `_limit_slope` (suavizado local) necesita del orden de anchura² iteraciones en acantilados altos y se quedaba en su tope de 4000 con TITAN (1,37), SELENITA (1,05) y FERRUM (1,06) por encima del límite. Nuevo `worldgen._clamp_slope`, que se aplica al final y solo si hace falta:
+  - recorre el perfil en los dos sentidos y **eleva** el lado bajo de cada escalón (talud); nunca excava, así que no aparece tierra bajo el mar. Después se vuelve a asentar el agua;
+  - comprobado contra la versión anterior: TERRA, VERDANT, CRYON, IGNIS y UMBRA son idénticos byte a byte, y el agua de todos los planetas también. Cambian 1397/431/932 muestras de TITAN/SELENITA/FERRUM (como mucho 15,3/2,6/5,5 u). Pendiente máxima ahora: 0,95 en todos.
+- **`main.py --frames N`**: juega N frames y sale por el camino normal (guarda). Lo usa la CI como comprobación de arranque.
+- **Integración continua** (`.github/workflows/tests.yml`): pruebas y arranque de 300 frames (comprobando que se escriben `profile.json`, `savegame.json` y `settings.json`) en ubuntu, windows y macos con Python 3.13, y en ubuntu con Python 3.11.
+  - **Primera ejecución** (run 48986149752, commit `e4ca0d6`): las cuatro configuraciones en verde. 207 pruebas pasan en cada una (Linux 3,5 min, macOS 4,5 min, Windows 5,6 min) y el arranque también.
+  - Es la primera vez que el juego se ejecuta en Windows y macOS, aunque sin ventana real.
+- **Python 3.11** comprobado también en local (entorno virtual limpio, NumPy 2.4.6).
+- **Revisión final**: partida guardada en una luna en órbita → al cargar, el robot está sobre su superficie y sigue caminando sin daño.
+- **Pruebas nuevas** (3): todas las superficies sólidas cumplen la pendiente, `_clamp_slope` es exacto, solo sube y no cambia un perfil válido, y `main.py --frames` sale con código 0 y guarda.
+
 ## Estado actual
 
-- Etapas 1–13 terminadas. 204 pruebas pasan (~4,5 min).
+- Etapas 1–14 terminadas. 207 pruebas pasan en Linux, Windows y macOS (CI). La etapa 15 no se ha empezado.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -197,26 +211,24 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | hecha |
 | 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | hecha |
 | 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | hecha |
-| 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
+| 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | hecha |
 | 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 204 pruebas.
-2. Etapa 14: verificación y robustez (ver tabla).
-3. La etapa 15 no se empieza hasta terminar la 14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 207 pruebas.
+2. Etapas 6–14 terminadas. La etapa 15 (taladros y naves de carga modulares) puede empezar cuando el usuario lo pida; antes conviene que revise y fusione el PR #4.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
 
-- **Windows sin probar**.
+- **Windows y macOS**: pruebas y arranque en verde en la CI (sin ventana). Nadie ha jugado con ventana real en esos sistemas.
 - **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: 10–15 ms por frame (ver Etapa 10). Los 22 ms anteriores se midieron en la aparición antigua y no son comparables.
 - **Partida guardada**: no se guardan las rocas lanzadas, la posición de las lunas en su órbita ni los recursos recogidos (reaparecen). Las naves del hangar no tienen posición: esperan en la estación donde se cambia de nave.
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
-- **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
 - **Cinturón**: solo chocan las 160 rocas grandes; la grava y el polvo son decorativos. Las rocas lanzadas no chocan entre sí.
 - **Gigante gaseoso**:
   - el robot a pie no puede recoger minerales sólidos dentro del gas (no hay);

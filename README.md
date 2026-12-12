@@ -55,8 +55,9 @@ Ejecuta el juego:
 python main.py
 ```
 
-En Windows, si `python` no está en el PATH, usa `py main.py`. **El juego no se
-ha probado en Windows** (ver *Problemas conocidos*).
+En Windows, si `python` no está en el PATH, usa `py main.py`. En Windows y macOS
+las pruebas y el arranque pasan en la integración continua, pero **nadie ha jugado
+todavía con una ventana real** en esos sistemas (ver *Problemas conocidos*).
 
 Al arrancar se generan y pintan los mundos (unos segundos, con pantalla de carga).
 El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
@@ -368,7 +369,7 @@ Python 3.13, y en Linux con Python 3.11.
 
 ## Problemas conocidos
 
-- **No probado en Windows ni en macOS.** Todo se ha desarrollado y probado en Linux, sin ventana real (controladores SDL `dummy`).
+- **Windows y macOS solo comprobados en la integración continua**: las 207 pruebas y un arranque de 300 frames pasan en `windows-latest` y `macos-latest` (GitHub Actions, sin ventana, controladores SDL `dummy`). Nadie ha jugado todavía con ventana, teclado y sonido reales en esos sistemas.
 - **Pantalla completa sin probar en un monitor real.** Con el controlador `dummy` se activa sin errores; si falla, el juego vuelve a ventana y avisa.
 - **Audio sin escuchar.** Se ha comprobado que los sonidos se generan y se reproducen en sus canales, pero no se han escuchado: la mezcla puede necesitar ajustes.
 - **Rendimiento** (Linux sin ventana, sin GPU, a 640×360):
