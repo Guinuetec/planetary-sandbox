@@ -136,6 +136,7 @@ class Game:
 
         self.apply_options(window=False)
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
+        self.apply_upgrades()
         self.restored = savegame.restore(self, storage.load_json(savegame.FILE))
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
@@ -318,6 +319,7 @@ class Game:
             jump_held=b.held("jump", h),
             jump_pressed=self.jump_pressed,
             sprint=b.held("sprint", h),
+            reel=int(b.held("cable_out", h)) - int(b.held("cable_in", h)),
         )
         self.jump_pressed = False
         return inp
@@ -381,28 +383,76 @@ class Game:
         if self.near_ship():
             self.board()
             return "board"
-        if p.cable.connected:
+        if p.tether.connected:
             self._unplug()
-            self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
+            self.hud.toast("CABLE DESCONECTADO · RECOGIENDO", (180, 200, 255))
             self.sfx("unplug", p.pos)
             return "unplug"
         ch = self.nearest_charger()
         if ch is not None:
-            p.cable.connect(ch)
+            p.tether.connect(ch, p)
             ch.in_use = True
             self.world.particles.burst(ch.socket_pos(), ch.normal(), 8, 40, (120, 255, 200), spread=1.2, life=0.3)
-            self.hud.toast("CABLE CONECTADO · CARGANDO", (120, 255, 180))
+            self.hud.toast(f"{p.tether.stats.name} CONECTADO · ESTABLECIENDO CARGA", (120, 255, 180))
             self.sfx("plug", ch.socket_pos())
             return "plug"
         return None
 
     def _unplug(self) -> None:
         p = self.player
-        if p.cable.socket is not None:
-            p.cable.socket.in_use = False
-        p.cable.disconnect()
+        if p.tether.socket is not None:
+            p.tether.socket.in_use = False
+        p.tether.disconnect("manual")
+        p.tether.pop_events()                 # desconexión pedida: sin aviso de "se ha soltado"
         for ch in self.world.chargers:
             ch.in_use = False
+
+    def apply_upgrades(self) -> None:
+        """Aplica al robot y al cable las mejoras compradas (upgrades.py)."""
+        from upgrades import cable_stats, robot_stats
+        lv = self.profile.upgrades
+        p = self.player
+        p.tether.set_stats(cable_stats(lv))
+        rs = robot_stats(lv)
+        frac = p.battery.fraction
+        p.battery.capacity = rs.battery
+        p.battery.charge = frac * rs.battery
+        p.drain_mult = rs.drain_mult
+        for cause in ("heat", "pressure", "lightning", "lava"):
+            p.health.resistances[cause] = rs.resistance
+
+    def cable_info(self) -> dict | None:
+        """Estado del cable para el HUD (None si está recogido)."""
+        p = self.player
+        t = p.tether
+        if self.boarded or (t.planet is None and not t.connected):
+            return None
+        b = p.battery
+        eta = (b.capacity - b.charge) / t.rate if t.rate > 0 else None
+        return {"phase": t.phase, "name": t.stats.name, "deployed": t.deployed, "max": t.max_length,
+                "stored": t.stored, "slack": t.slack, "rate": t.rate, "eta": eta,
+                "progress": t.connect_progress(), "tension": t.tension, "at_limit": t.at_limit,
+                "full": b.fraction >= 0.999, "t": self.world.time}
+
+    def _cable_feedback(self, dt: float, before) -> None:
+        """Sonidos del cable: carrete, conexión establecida, tensión y batería llena."""
+        p = self.player
+        t = p.tether
+        dep0, phase0, frac0 = before
+        self._reel_click = getattr(self, "_reel_click", 0.0) + abs(t.deployed - dep0)
+        if self._reel_click > 6.0:
+            self._reel_click = 0.0
+            self.sfx("reel", p.pos, 0.35)
+        if phase0 == "connecting" and t.phase == "charging":
+            self.sfx("charge_ready", p.pos)
+            self.hud.toast(f"CARGANDO · {t.rate:.1f} ENERGÍA/S", (120, 255, 180))
+        self._tension_beep = getattr(self, "_tension_beep", 0.0) - dt
+        if t.connected and t.tension > 0.3 and self._tension_beep <= 0.0:
+            self._tension_beep = 0.35
+            self.sfx("tension", p.pos, 0.4 + 0.5 * t.tension)
+        if t.connected and frac0 < 0.999 <= p.battery.fraction:
+            self.sfx("charge_full", p.pos)
+            self.hud.toast("BATERÍA AL 100 %", (120, 255, 180))
 
     def interaction_prompt(self) -> str:
         p = self.player
@@ -423,7 +473,7 @@ class Game:
             return f"{key} TERMINAL DE {st.name}"
         if self.near_ship():
             return f"{key} SUBIR A {self.ship.design.name}"
-        if p.cable.connected:
+        if p.tether.connected:
             return f"{key} DESCONECTAR CABLE"
         if self.nearest_charger() is not None:
             return f"{key} CONECTAR CABLE DE CARGA"
@@ -439,6 +489,7 @@ class Game:
 
     def board(self) -> None:
         self._unplug()
+        self.player.tether.stow()             # el carrete recoge todo al subir
         self.charging = False
         self.boarded = True
         self.ship_prev = Vector2(self.ship.pos)
@@ -775,8 +826,11 @@ class Game:
             if self.ship.diving:
                 self._update_dive(dt)
             return
+        self.player.reel = getattr(inp, "reel", 0)
+        before = (self.player.tether.deployed, self.player.tether.phase, self.player.battery.fraction)
         self.player.update(dt, inp, w)
         p = self.player
+        self._cable_feedback(dt, before)
         self._belt_player(p)
         for g in w.geysers:
             if g.try_trigger(p):
@@ -1099,7 +1153,10 @@ class Game:
                     ch.in_use = False
                 self.sfx("unplug", p.pos)
                 w.particles.burst(p.cable.points[-1], p.up, 6, 50, (255, 230, 140), spread=1.5, life=0.25)
-                self.hud.toast("EL CABLE SE HA SOLTADO", (255, 200, 120))
+                reason = ev[1] if len(ev) > 1 else None
+                text = {"tension": "¡TENSIÓN! LA CLAVIJA SE HA SOLTADO DEL POSTE",
+                        "away": "CABLE ARRANCADO: TE HAS ALEJADO DEMASIADO"}.get(reason, "EL CABLE SE HA SOLTADO")
+                self.hud.toast(text, (255, 200, 120))
             elif kind == "jet":
                 if int(p.time * 60) % 2 == 0:
                     for i in (0, 1):
@@ -1255,6 +1312,7 @@ class Game:
             "dead": self.death_timer > 0.0,
             "battery": p.battery.fraction,
             "battery_charging": p.battery.charging,
+            "cable": self.cable_info(),
             "prompt": self.interaction_prompt(),
             "ship": self.ship_info(),
             "dive": self.dive_status(),

@@ -98,6 +98,8 @@ siempre las teclas asignadas en ese momento.
 | **SHIFT** | Correr (gasta batería) |
 | **ESPACIO** | Saltar (mantener = más alto). En el aire, volver a pulsar enciende los **propulsores** (gastan batería). Bajo el agua: brazada |
 | **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga |
+| **Q (mantener)** | Recoger cable: enrolla la holgura (o tira del cable desenchufado hacia el carrete) |
+| **X (mantener)** | Soltar cable del carrete (dejar holgura antes de alejarte) |
 | **B** | Llamar a la nave: viene sola con piloto automático hasta donde estés |
 | **I** o **TAB** | Inventario |
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
@@ -140,7 +142,14 @@ aterrizaje en el destino o en la plataforma de su estación.
 ### El robot
 
 - Animación procedural: piernas con cinemática inversa cuya zancada cambia con la gravedad local, y poses para caminar, correr, saltar, nadar, deslizarse por el hielo y usar los propulsores.
-- El **cable de carga** es físico (Verlet): cuelga, se arrastra y se suelta si te alejas demasiado del enchufe.
+- El **cable de carga** sale de un carrete del robot y se tiende por el suelo siguiendo el relieve hasta el poste:
+  - al caminar el carrete lo suelta solo; al volver queda **holgura**, que se recoge con **Q** (y X suelta más);
+  - tiene una **longitud máxima** según la mejora (básico 40 u, extendido 140, largo alcance 450, planetario 1400, alcance extremo 3600: llega a la cara opuesta del planeta más grande, FERRUM);
+  - al llegar al tope te retiene; si sigues tirando, la clavija aguanta unos segundos (según la mejora de fiabilidad) y luego **se suelta del poste**;
+  - despegar, subir a la nave o alejarse volando lo desenchufa, y desenchufado se recoge solo;
+  - conectar tarda un segundo; con el cable básico la batería se llena en unos **10 s**, y cuanto **más cable** hay tendido **más lenta** es la carga;
+  - el HUD muestra el estado (conectando, cargando, recogiendo, tensión), la longitud tendida, la reserva del carrete y la holgura.
+- Las mejoras del robot y del cable (batería, eficiencia, carga, longitud, carrete, conductor y fiabilidad) se guardan en el perfil (`upgrades.py`). La tienda para comprarlas llega en la etapa 16.
 - **Batería**:
   - correr y los propulsores la gastan;
   - se recarga sola con luz solar (despacio, nunca te deja tirado);
@@ -308,7 +317,9 @@ worldgen.py       Generación de los planetas grandes: regiones, relieve, mares,
 belt.py           Cinturón de asteroides: rocas con colisión, esquiva, grava y polvo
 gasgiant.py       Interior del gigante gaseoso: capas, presión, tormentas, HELIO-3, estación flotante
 player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, propulsores, cable
-robot.py          Esqueleto y animación procedural, batería y cable
+robot.py          Esqueleto y animación procedural, batería y cable corto (Verlet)
+tether.py         Cable de carga tendido por el suelo: carrete, holgura, tensión, carga según longitud
+upgrades.py       Mejoras del robot y del cable: niveles, costes, requisitos, estadísticas
 ships.py          Naves: despegue, crucero, aterrizaje, descenso atmosférico, rutas
 ship_designs.py   Modelos de nave y sus características
 economy.py        Minerales, inventario, precios, perfil

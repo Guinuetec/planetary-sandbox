@@ -161,6 +161,13 @@ def build_sfx() -> dict[str, np.ndarray]:
                            _seq([88], 0.12, "sine", 25)), 0.35)
     s["unplug"] = _norm(_mix(_lowpass(_noise(n(0.05), 9), 3000) * _decay(n(0.05), 80),
                              _seq([76], 0.1, "sine", 25)), 0.35)
+    # Cable de carga (Etapa 15): carraca del carrete, conexión lista, tensión y batería llena.
+    s["reel"] = _norm(_lowpass(_noise(n(0.03), 31), 5000) * _decay(n(0.03), 140), 0.2)
+    s["charge_ready"] = _norm(_seq([72, 79], 0.08, "sine", 14), 0.3)
+    s["tension"] = _norm(_osc(220, _t(0.09), "square") * _env(n(0.09), 0.004, 0.04), 0.25)
+    s["charge_full"] = _norm(_seq([76, 81, 88], 0.09, "tri", 10), 0.3)
+    s["upgrade"] = _norm(_mix(_seq([67, 72, 79, 84], 0.07, "tri", 9),
+                              _sweep(400, 1600, 0.3, "sine") * _env(n(0.3), 0.02, 0.15) * 0.3), 0.4)
     s["throw"] = _norm(_lowpass(_noise(n(0.18), 11), 1600) * _env(n(0.18), 0.05, 0.1) *
                        np.linspace(0.3, 1, n(0.18)), 0.35)
     s["impact"] = _norm(_mix(_lowpass(_noise(n(0.2), 12), 900) * _decay(n(0.2), 18),

@@ -30,6 +30,8 @@ ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "zoom_out": ("ALEJAR", ("-", "[-]")),
     "zoom_reset": ("ZOOM NORMAL", ("0",)),
     "respawn": ("VOLVER A LUGAR SEGURO", ("r",)),
+    "cable_in": ("RECOGER CABLE (MANTENER)", ("q",)),
+    "cable_out": ("SOLTAR CABLE (MANTENER)", ("x",)),
     "perf": ("INFORMACIÓN DE RENDIMIENTO", ("f3",)),
 }
 
