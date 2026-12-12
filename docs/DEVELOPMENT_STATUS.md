@@ -3,7 +3,7 @@
 Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al terminar cada etapa.
 
 - Rama de trabajo: `claude/interplanetary-expansion` (creada desde `main` @ `5763305`, subida a GitHub).
-- **No se fusiona nada en `main`**. El PR hacia `main` se abre al terminar la Etapa 9 y se actualiza con las etapas siguientes.
+- **No se fusiona nada en `main`** (lo hace el usuario). Las etapas 1–5 se fusionaron en el PR #3. Las etapas 6–9 están en el PR #4 (https://github.com/Guinuetec/planetary-sandbox/pull/4), sin fusionar; los commits siguientes de esta rama se añaden a ese PR mientras siga abierto.
 - Pila: Python 3.13, pygame-ce 2.5.8, NumPy. El juego es **2D** (planetas circulares vistos de canto) y conserva esa arquitectura.
 - Pruebas: `python -m pytest -q`.
   - Sin ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`.
