@@ -434,6 +434,37 @@ def _limit_slope(h, limit: float = 0.95, iterations: int = 4000):
     return h
 
 
+def _slope_max(h) -> float:
+    dth = TAU / len(h)
+    return float((np.abs(np.roll(h, -1) - np.roll(h, 1)) / (2 * dth) / h).max())
+
+
+def _clamp_slope(h, limit: float = 0.95):
+    """Garantiza la pendiente máxima de forma exacta (tras el suavizado de _limit_slope).
+
+    El suavizado local converge muy despacio en acantilados altos (hace falta del orden de
+    anchura² iteraciones). Aquí se recorre el perfil en los dos sentidos y se **eleva** el lado
+    bajo de cada escalón demasiado alto, formando un talud: nunca se baja terreno, así que no
+    aparece tierra nueva bajo el mar. Sin efecto si el perfil ya cumple el límite.
+    """
+    if _slope_max(h) <= limit + 1e-3:
+        return h
+    h = np.array(h, dtype=float)
+    n = len(h)
+    k = limit * 0.98 * (TAU / n)              # subida máxima por muestra, relativa al radio
+    for _ in range(8):
+        for order in (range(2 * n), range(2 * n - 1, -1, -1)):
+            step = 1 if order.step > 0 else -1
+            for j in order:
+                i, prev = j % n, (j - step) % n
+                lo = h[prev] - k * h[prev]
+                if h[i] < lo:
+                    h[i] = lo
+        if _slope_max(h) <= limit + 1e-3:
+            break
+    return h
+
+
 def _settle_water(h, sea_level, sea_abs, max_rounds: int = 50):
     """Asienta el agua tras modificar el relieve.
 
@@ -620,6 +651,14 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
         # El suavizado puede bajar costas por debajo del mar o de un lago ya llenado:
         # se vuelve a asentar el agua para que nunca quede un muro de agua sobre tierra seca.
         sea_level = _settle_water(h, sea_level, sea_abs)
+
+    # --- Garantía final de pendiente caminable (acantilados que el suavizado no alcanzó) ---
+    if _slope_max(h) > 0.95 + 1e-3:
+        h = _clamp_slope(h)
+        if recipe.sea_kind == "ice":
+            frozen = frozen | (np.abs(h - sea_abs) < 0.01)
+        if sea_kind:
+            sea_level = _settle_water(h, sea_level, sea_abs)
 
     # --- Materiales -----------------------------------------------------------
     names: list[str] = []

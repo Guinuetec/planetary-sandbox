@@ -1403,9 +1403,13 @@ class Game:
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)
         pygame.display.flip()
 
-    def run(self) -> None:
+    def run(self, max_frames: int | None = None) -> None:
         self.clock.tick()
+        frames = 0
         while self.running:
+            if max_frames is not None and frames >= max_frames:
+                break
+            frames += 1
             for e in pygame.event.get():
                 self.handle_event(e)
             dt = self.clock.tick(self.options.fps_cap) / 1000.0

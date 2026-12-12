@@ -1,0 +1,42 @@
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.13"]
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Pruebas
+        run: python -m pytest -q
+      - name: Arranque (300 frames sin ventana)
+        shell: bash
+        run: |
+          export PLANETARY_SANDBOX_HOME="$RUNNER_TEMP/psandbox-home"
+          python main.py --frames 300
+          test -f "$PLANETARY_SANDBOX_HOME/profile.json"
+          test -f "$PLANETARY_SANDBOX_HOME/savegame.json"
+          test -f "$PLANETARY_SANDBOX_HOME/settings.json"
