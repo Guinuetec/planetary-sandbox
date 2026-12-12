@@ -96,7 +96,17 @@ def hazard_star_heat(world, player):
     return S.STAR_HEAT_DPS * (0.08 + 0.92 * k * k) * 1.6 * k, "heat"
 
 
-HAZARDS = [hazard_star_heat]
+def hazard_gas_pressure(world, player):
+    """Presión y calor dentro de un gigante gaseoso (por debajo de la profundidad del traje)."""
+    gas = getattr(player, "in_gas", None)
+    if gas is None:
+        return 0.0, ""
+    from gasgiant import damage_rate
+    depth = gas.radius - (player.pos - gas.center).length()
+    return damage_rate(depth, S.SUIT_DEPTH_RATING), "pressure"
+
+
+HAZARDS = [hazard_star_heat, hazard_gas_pressure]
 
 
 def environment_damage(world, player) -> tuple[float, str]:

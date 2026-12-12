@@ -49,6 +49,7 @@ MINERALS: dict[str, Mineral] = {m.key: m for m in (
     Mineral("AZUFRE", "AZUFRE", 15, 0, _hex("4a3a08", "9a8414", "e0cc30", "fff7a0"), "nugget", "VOLCÁNICO"),
     Mineral("CRISTAL ESTELAR", "CRISTAL ESTELAR", 58, 2, _hex("3a1a4a", "8a3ab0", "e08aff", "fff0ff"), "crystal",
             "CRISTAL EXTERIOR"),
+    Mineral("HELIO-3", "HELIO-3", 46, 2, _hex("3a2a10", "a07a2a", "ffd06a", "fff6d8"), "orb", "GAS PROFUNDO"),
     Mineral("XENOLITO", "XENOLITO", 140, 3, _hex("0a2a2a", "128a7a", "40ffd0", "e0fff8"), "orb", "RARO ALIENÍGENA"),
 )}
 

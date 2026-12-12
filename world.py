@@ -12,6 +12,7 @@ import lighting
 import settings as S
 import system_config as C
 from belt import Belt
+from gasgiant import GasInterior, SkyStation
 from entities import ChargingPost, Geyser, Launcher, Shard
 from orbital import OrbitalSystem
 from particles import ParticleSystem
@@ -24,7 +25,7 @@ from stations import build_stations
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
                  moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None,
-                 belt=None):
+                 belt=None, sky_stations=None):
         random.seed(seed)
         full_system = specs is None
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
@@ -123,9 +124,20 @@ class World:
                     continue
                 self.chargers.append(ChargingPost(p, ang))
         self.ships: list = []
+        # Interior de los gigantes gaseosos y sus estaciones flotantes.
+        self.interiors = {p.name: GasInterior(p, p.seed + 31) for p in self.planets if p.kind == "gas"}
+        sky_cfg = (C.SKY_STATIONS if full_system else []) if sky_stations is None else sky_stations
+        self.sky_stations = [SkyStation(self.by_name[e["body"]], e["angle"], e["depth"], e["name"], e.get("demand"))
+                             for e in sky_cfg if e["body"] in self.by_name and self.by_name[e["body"]].kind == "gas"]
         # Cinturón de asteroides (solo en el sistema completo, o si se pide).
         belt_cfg = (C.BELT if full_system else None) if belt is None else belt
-        self.belt = Belt(belt_cfg["inner"], belt_cfg["outer"], belt_cfg.get("seed", 4242)) if belt_cfg else None
+        self.belt = None
+        if belt_cfg:
+            from belt import CLEAR_MARGIN
+            rin, rout = belt_cfg["inner"], belt_cfg["outer"]
+            clear = [(p.center.x, p.center.y, p.max_radius + CLEAR_MARGIN) for p in self.planets
+                     if p.kind == "asteroid" and rin - 400 <= p.center.length() <= rout + 400]
+            self.belt = Belt(rin, rout, belt_cfg.get("seed", 4242), clear=clear)
         self.time = 0.0
         self.inventory: dict[str, int] = {}     # (compatibilidad) el inventario real está en Profile
         self.discovered: set[str] = set()
@@ -188,9 +200,14 @@ class World:
                         res.collected = False
         self.orbits.step(dt, self.rocks)
         self.rocks.post_step(dt, self.planets, self.orbits)
+        if self.belt is not None:
+            self.belt.update(dt)
+            self._belt_rocks()
         for g in self.geysers:
             g.update(dt, self.particles, g.planet.biome.atmosphere)
         self.particles.update(dt)
+        for gi in self.interiors.values():
+            gi.update(dt)
 
     def throw_rock(self, origin: Vector2, velocity: Vector2) -> int:
         return self.rocks.spawn((origin.x, origin.y), (velocity.x, velocity.y), self.orbits)
@@ -223,8 +240,8 @@ class World:
         return sum(1 for _ in self.landmarks)
 
     def can_land(self, planet) -> bool:
-        """¿Puede una nave aterrizar en este cuerpo? (superficie sólida o estación flotante)."""
-        return planet.solid or self.station_on(planet) is not None
+        """¿Puede una nave ir a este cuerpo? Superficie sólida, estación, o descenso en un gigante gaseoso."""
+        return planet.solid or planet.kind == "gas" or self.station_on(planet) is not None
 
     def add_ship(self, design, planet=None, angle=None):
         """Coloca la nave del jugador (por defecto en la plataforma de la estación de inicio)."""
@@ -239,6 +256,33 @@ class World:
         ship = Ship(design, planet, angle, self)
         self.ships[:] = [ship]
         return ship
+
+    def _belt_rocks(self) -> None:
+        """Las rocas lanzadas se rompen contra las rocas del cinturón (las muy rápidas también las rompen)."""
+        rk, belt = self.rocks, self.belt
+        idx = rk.flying_indices()
+        if idx.size == 0:
+            return
+        P = rk.pos[idx]
+        d = np.hypot(P[:, 0], P[:, 1])
+        near = idx[(d > belt.inner - 80) & (d < belt.outer + 80)]
+        if near.size == 0:
+            return
+        pos, rad, rv, ok = belt.hazard_state(self.time)
+        for k in near.tolist():
+            dx = pos[:, 0] - rk.pos[k, 0]
+            dy = pos[:, 1] - rk.pos[k, 1]
+            gap = np.hypot(dx, dy) - rad - rk.size[k] * 0.5
+            gap[~ok] = np.inf
+            i = int(np.argmin(gap))
+            if gap[i] >= 0.0:
+                continue
+            speed = float(np.hypot(*(rk.vel[k] - rv[i])))
+            rk.stats["shattered"] += 1
+            rk.events.append(("shatter", rk.pos[k].copy(), None, speed))
+            rk.remove(k)
+            if speed > S.BELT_BREAK_SPEED:
+                belt.shatter(i)
 
     def station_on(self, planet):
         return next((st for st in self.stations if st.planet is planet), None)

@@ -64,6 +64,7 @@ class Player:
         self.in_water = False
         self.swim_cooldown = 0.0
         self.medium = None            # planeta cuyo líquido rodea al jugador
+        self.in_gas = None            # gigante gaseoso en cuya atmósfera flota
         self.guide = None             # destino de una lanzadera (corrección de rumbo suave)
         self.guide_src = None
         self.ground_time = 0.0        # tiempo seguido en el suelo (las lanzaderas esperan un instante)
@@ -101,6 +102,7 @@ class Player:
         self.up_angle = vec_angle(n)
         self.vel = planet.surface_velocity(self.pos)
         self.in_water = False
+        self.in_gas = None
         self.jumping = False
         self.air_time = 0.0
         self.last_planet = planet
@@ -285,7 +287,19 @@ class Player:
         gmag = gvec.length()
         down = gvec / gmag if gmag > 1e-3 else -self.up
 
-        if self.in_water:
+        gas = self._gas_body(world)
+        if gas is not self.in_gas:
+            self.events.append(("gas_enter" if gas is not None else "gas_exit", gas or self.in_gas))
+            self.in_gas = gas
+        if gas is not None:
+            # Dentro de un gigante gaseoso: sin suelo; la flotabilidad reduce la
+            # gravedad y el gas frena. Los propulsores permiten volver a subir.
+            flow = gas.surface_velocity(self.pos)
+            self.vel += gvec * (S.GAS_GRAVITY * dt)
+            self.vel = flow + (self.vel - flow) * math.exp(-S.GAS_DRAG * dt)
+            self.jumping = False
+            self._update_jets(dt, inp, down)
+        elif self.in_water:
             # Nadar: gravedad reducida, arrastre respecto al agua y brazadas con SALTAR.
             p = self.medium
             flow = p.surface_velocity(self.pos)
@@ -388,6 +402,13 @@ class Player:
         rel = Vector2(math.cos(cur), math.sin(cur)) * max(sp, 260.0)
         self.vel = rel + tgt.velocity
 
+    def _gas_body(self, world):
+        """Gigante gaseoso en cuya atmósfera (bajo la cima de nubes) está el robot."""
+        for p in world.planets:
+            if p.kind == "gas" and (self.pos - p.center).length_squared() < p.radius * p.radius:
+                return p
+        return None
+
     def _collide(self, world) -> bool:
         """Devuelve True si el jugador ha aterrizado."""
         for p in world.planets:
@@ -406,11 +427,7 @@ class Player:
                 self.vel = p.surface_velocity(self.pos) + p.radial(la) * 120.0
                 return True
             if p.kind == "gas":
-                # Los gigantes gaseosos no tienen suelo: el jugador se hunde.
-                self.events.append(("gas", p))
-                self.pos = p.surface_point(la, 2.0)
-                self.vel = p.surface_velocity(self.pos) + p.radial(la) * 60.0
-                return True
+                continue        # sin superficie: se entra en la atmósfera (ver _update_air)
             n = p.surface_normal(la)
             rel_vel = self.vel - p.surface_velocity(self.pos)
             vn = rel_vel.dot(n)
@@ -424,7 +441,7 @@ class Player:
         # Cabeza: evita atravesar una montaña lateralmente.
         head = self.pos + self.up * (S.PLAYER_HEIGHT * 0.8)
         for p in world.planets:
-            if p.contains(head):
+            if p.kind != "gas" and p.contains(head):
                 la = p.local_angle_of(head)
                 target = p.surface_point(la, 0.1)
                 self.pos += target - head

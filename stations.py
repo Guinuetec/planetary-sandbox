@@ -87,6 +87,15 @@ def best_site(planet, near: float, search: float = 1.2) -> float:
     """Ángulo seco y poco inclinado cerca de 'near' donde cabe una estación."""
     if planet.large is None:
         return near
+    # Si no hay sitio seco en la zona pedida, se amplía la búsqueda (nunca bajo el agua).
+    while True:
+        best, ok = _best_site_in(planet, near, search)
+        if ok or search >= math.pi:
+            return best
+        search = min(math.pi, search * 2)
+
+
+def _best_site_in(planet, near: float, search: float) -> tuple[float, bool]:
     best, best_score = near, -1e9
     R = planet.radius
     half = Station.HALF_WIDTH / R
@@ -105,4 +114,4 @@ def best_site(planet, near: float, search: float = 1.2) -> float:
         score = -(max(hs) - min(hs)) - abs(k) * 0.05
         if score > best_score:
             best, best_score = a % math.tau, score
-    return best
+    return best, best_score > -1e9

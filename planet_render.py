@@ -102,6 +102,7 @@ class PlanetVisual:
 class PlanetRenderer:
     def __init__(self):
         self.visuals: dict[int, PlanetVisual] = {}
+        self.wind = True                  # balanceo de la vegetación alta (Ajustes)
 
     @staticmethod
     def is_large(planet) -> bool:
@@ -201,23 +202,20 @@ class PlanetRenderer:
                     canvas.set_at((x, y), c)
 
     # ------------------------------------------------------------------
-    def draw_decorations(self, canvas: pygame.Surface, planet, cam, t: float) -> None:
-        b = planet.biome
+    def visible_decorations(self, planet, cam, W: int, H: int) -> list:
+        """Decoraciones del arco visible (lista vacía si el planeta está fuera de pantalla)."""
         z = cam.zoom
-        W, H = canvas.get_size()
-        lx, ly, lz = lighting.light_for(planet)
-        ls = cam.world_vec_to_screen(Vector2(lx, ly))
         sc_center = cam.world_to_screen(planet.center)
         reach = (planet.max_radius + 60) * z
         if (sc_center.x + reach < 0 or sc_center.x - reach > W or
                 sc_center.y + reach < 0 or sc_center.y - reach > H):
-            return
+            return []
         decos = planet.decorations
         angles = getattr(planet, "decor_angles", None)
         if angles and len(decos) > 24:
             # Solo el arco visible: ángulo local del centro de pantalla ± semiancho.
             if z < 0.22:
-                return          # vista lejana: los detalles serían sub-píxel
+                return []       # vista lejana: los detalles serían sub-píxel
             view = cam.screen_to_world(Vector2(W / 2, H / 2)) if hasattr(cam, "screen_to_world") else cam.center
             rel = view - planet.center
             dist = max(rel.length(), planet.radius * 0.5)
@@ -232,6 +230,17 @@ class PlanetRenderer:
                     i1 = bisect.bisect_right(angles, min(TAU, a1))
                     idx.extend(range(i0, i1))
                 decos = [decos[i] for i in sorted(set(idx))]
+        return decos
+
+    def draw_decorations(self, canvas: pygame.Surface, planet, cam, t: float, decos=None) -> None:
+        b = planet.biome
+        z = cam.zoom
+        W, H = canvas.get_size()
+        lx, ly, lz = lighting.light_for(planet)
+        ls = cam.world_vec_to_screen(Vector2(lx, ly))
+        if decos is None:
+            decos = self.visible_decorations(planet, cam, W, H)
+        windy = planet.atm_density > 0
         for d in decos:
             if z < 0.5 and d.height < 10:
                 continue
@@ -243,6 +252,10 @@ class PlanetRenderer:
             right = Vector2(-n.y, n.x)
             if d.sway:
                 sw = math.sin(t * 1.7 + d.phase) * d.sway * 0.08
+                up = (up + right * sw).normalize()
+            elif windy and self.wind and d.height >= 12:
+                # Vegetación alta: balanceo lento y leve con el viento (desfasado por posición).
+                sw = (math.sin(t * 0.8 + d.angle * 53.0) + 0.4 * math.sin(t * 1.9 + d.angle * 17.0)) * 0.018
                 up = (up + right * sw).normalize()
             lit = max(0.0, n.dot(ls)) * 0.85 + 0.25 * lz
             shade = 0 if lit < 0.15 else (1 if lit < 0.38 else (2 if lit < 0.62 else 3))

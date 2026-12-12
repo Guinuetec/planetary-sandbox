@@ -30,6 +30,7 @@ ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "zoom_out": ("ALEJAR", ("-", "[-]")),
     "zoom_reset": ("ZOOM NORMAL", ("0",)),
     "respawn": ("VOLVER A LUGAR SEGURO", ("r",)),
+    "perf": ("INFORMACIÓN DE RENDIMIENTO", ("f3",)),
 }
 
 
@@ -43,6 +44,10 @@ def key_code(name: str) -> int | None:
 def key_label(code: int) -> str:
     name = pygame.key.name(code) or "?"
     return name.upper()
+
+
+SHORT_NAMES = {"LEFT SHIFT": "SHIFT", "RIGHT SHIFT": "SHIFT", "SPACE": "ESPACIO", "LEFT CTRL": "CTRL",
+               "RIGHT CTRL": "CTRL", "LEFT ALT": "ALT", "RIGHT ALT": "ALT", "RETURN": "ENTER"}
 
 
 class Bindings:
@@ -89,6 +94,13 @@ class Bindings:
         rest = [k for k in self.keys.get(action, []) if k != key]
         self.keys[action] = [key] + rest[:1]
 
-    def label(self, action: str) -> str:
+    def short(self, action: str) -> str:
+        """Nombre corto de la tecla principal (textos de ayuda del HUD)."""
+        lab = self.label(action, True)
+        return SHORT_NAMES.get(lab, lab)
+
+    def label(self, action: str, first: bool = False) -> str:
         ks = self.keys.get(action, [])
-        return " / ".join(key_label(k) for k in ks) if ks else "—"
+        if not ks:
+            return "SIN TECLA"
+        return key_label(ks[0]) if first else " / ".join(key_label(k) for k in ks)

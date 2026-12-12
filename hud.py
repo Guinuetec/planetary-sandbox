@@ -36,6 +36,15 @@ CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E IN
             "I INVENTARIO · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
+def controls_lines(b) -> tuple[str, str]:
+    """Líneas de ayuda con las teclas asignadas ahora (cambian al reasignar en Ajustes)."""
+    k = b.short
+    return (f"{k('left')}/{k('right')} CAMINAR · {k('sprint')} CORRER · {k('jump')} SALTAR / PROPULSORES · "
+            f"{k('interact')} INTERACTUAR / SUBIR A LA NAVE · {k('summon')} LLAMAR NAVE",
+            f"{k('inventory')} INVENTARIO · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
+            f"RUEDA ZOOM · {k('camera')} CÁMARA · {k('help')} AYUDA · ESC PAUSA")
+
+
 class HUD:
     def __init__(self):
         self.font = PixelFont()
@@ -44,6 +53,9 @@ class HUD:
         self.banner_t = 0.0
         self.toasts: list[list] = []
         self.show_help = True
+        self.show_fps = True
+        self.show_perf = False
+        self.bindings = None              # teclas actuales (Game las asigna)
         self.help_timer = 0.0
         self._dither = None
         self._edge = None
@@ -106,7 +118,8 @@ class HUD:
         c.set_at((cx, cy), TEXT)
 
         # Superior derecha: FPS y fragmentos.
-        f.draw(c, f"FPS {info['fps']:.0f}", (W - 10, 9), DIM, 1, SHADOW, "right")
+        if self.show_fps:
+            f.draw(c, f"FPS {info['fps']:.0f}", (W - 10, 9), DIM, 1, SHADOW, "right")
         shard_txt = f"{info['shards']}/{info['shards_total']}"
         r = f.draw(c, shard_txt, (W - 10, 21), ACCENT, 1, SHADOW, "right")
         sx = r.left - 8
@@ -141,6 +154,9 @@ class HUD:
         if info.get("orbits"):
             ry += 10
             f.draw(c, "VISTA ORBITAL", (W - 10, ry), (140, 220, 255), 1, SHADOW, "right")
+        if info.get("dive"):
+            # El indicador de profundidad empieza debajo de la columna derecha (sin solaparse).
+            self.draw_dive(c, info["dive"], info.get("world_time", 0.0), top=min(max(112, ry + 24), H - 170))
 
         # Medidor de carga del lanzamiento.
         ch = info.get("charge")
@@ -162,24 +178,27 @@ class HUD:
                 f.draw(c, self.banner_sub, (W // 2, 93), col_s, 1, SHADOW, "center")
 
         # Indicación de interacción.
+        prompt_y = H - (58 if self.show_help else 52)
         if info.get("prompt"):
-            self.draw_prompt(c, info["prompt"], H - (58 if self.show_help else 52))
+            self.draw_prompt(c, info["prompt"], prompt_y)
 
-        # Avisos.
+        # Avisos (por encima de la indicación si la hay, sin solaparse con su recuadro).
         ty = H - 40 if not self.show_help else H - 46
         if info.get("prompt"):
-            ty -= 14
+            ty = prompt_y - 14
         for text, color, life in reversed(self.toasts):
             k = min(1.0, life / 0.5)
             f.draw(c, text, (W // 2, ty), tuple(int(v * k) for v in color), 1, SHADOW, "center")
             ty -= 11
 
         # Controles.
+        lines = controls_lines(self.bindings) if self.bindings is not None else CONTROLS
         if self.show_help:
-            f.draw(c, CONTROLS[0], (W // 2, H - 24), DIM, 1, SHADOW, "center")
-            f.draw(c, CONTROLS[1], (W // 2, H - 13), DIM, 1, SHADOW, "center")
+            f.draw(c, lines[0], (W // 2, H - 24), DIM, 1, SHADOW, "center")
+            f.draw(c, lines[1], (W // 2, H - 13), DIM, 1, SHADOW, "center")
         else:
-            f.draw(c, "H AYUDA", (W - 10, H - 14), FAINT, 1, SHADOW, "right")
+            hk = self.bindings.short("help") if self.bindings is not None else "H"
+            f.draw(c, f"{hk} AYUDA", (W - 10, H - 14), FAINT, 1, SHADOW, "right")
 
     # ------------------------------------------------------------------
     def draw_health(self, c: pygame.Surface, x: int, y: int, info: dict) -> None:
@@ -213,6 +232,41 @@ class HUD:
             tag = "CARGANDO" if info.get("battery_charging") else f"{b * 100:.0f}%"
             f.draw(c, tag, (bx + bw + 6, y), (120, 255, 180) if info.get("battery_charging") else DIM, 1, SHADOW)
 
+    def draw_dive(self, c: pygame.Surface, d: dict, t: float, top: int = 112) -> None:
+        """Indicador de profundidad en un gigante gaseoso: capas, profundidad nominal y presión."""
+        from gasgiant import LAYERS
+        f = self.font
+        W, H = c.get_size()
+        gx, bot = W - 18, H - 70
+        lo, hi = -260.0, d["crush"] + 40.0
+
+        def ty(depth):
+            return int(top + (min(hi, max(lo, depth)) - lo) / (hi - lo) * (bot - top))
+
+        pygame.draw.rect(c, SHADOW, (gx - 4, top - 2, 10, bot - top + 4))
+        for ly in LAYERS:
+            y0, y1 = ty(ly.top), ty(ly.bottom)
+            if y1 > y0:
+                pygame.draw.rect(c, ly.color, (gx - 3, y0, 8, y1 - y0))
+        pygame.draw.rect(c, FAINT, (gx - 4, top - 2, 10, bot - top + 4), 1)
+        yr = ty(d["rating"])
+        pygame.draw.line(c, (255, 214, 110), (gx - 8, yr), (gx + 7, yr))
+        yc = ty(d["crush"])
+        pygame.draw.line(c, HEALTH_LOW, (gx - 8, yc), (gx + 7, yc))
+        yd = ty(d["depth"])
+        col = HEALTH_LOW if d["danger"] else TEXT
+        pygame.draw.polygon(c, col, [(gx - 12, yd - 3), (gx - 6, yd), (gx - 12, yd + 3)])
+        rx = gx - 16
+        f.draw(c, d["layer"], (rx, top - 2), col, 1, SHADOW, "right")
+        f.draw(c, f"PROF. {d['depth']:.0f} U", (rx, top + 9), DIM, 1, SHADOW, "right")
+        f.draw(c, f"{d['pressure']:.1f} BAR · {d['temperature']:.0f} K", (rx, top + 20), DIM, 1, SHADOW, "right")
+        f.draw(c, f"NOMINAL {d['rating']:.0f}", (rx, yr - 4), (255, 214, 110), 1, SHADOW, "right")
+        if d["danger"]:
+            blink = int(t * 4) % 2 == 0
+            f.draw(c, "¡PRESIÓN CRÍTICA!", (rx, top + 31), HEALTH_LOW if blink else DIM, 1, SHADOW, "right")
+        elif d.get("storm"):
+            f.draw(c, "TORMENTA ELÉCTRICA", (rx, top + 31), (255, 240, 160), 1, SHADOW, "right")
+
     def draw_ship(self, c: pygame.Surface, x: int, y: int, ship: dict) -> None:
         """Nave activa: nombre, estado, destino y combustible."""
         f = self.font
@@ -231,6 +285,28 @@ class HUD:
         verb = "HACIA" if ship["flying"] else "EN"
         text = f"{ship['name']} · {ship['state']} {verb} {where}" if where else f"{ship['name']} · {ship['state']}"
         f.draw(c, text, (x + 7, y + 10), col if ship["boarded"] else DIM, 1, SHADOW)
+
+    def draw_perf(self, c: pygame.Surface, pf: dict) -> None:
+        """Información de rendimiento (F3): tiempos medios por frame y carga de efectos."""
+        f = self.font
+        lines = [
+            f"FPS {pf['fps']:.0f} · FRAME {pf['frame']:.1f} MS",
+            f"SIMULACIÓN {pf['sim']:.1f} MS · DIBUJO {pf['render']:.1f} MS",
+            f"PARTÍCULAS {pf['particles']} · AMBIENTE {pf['ambient']} · SOMBRAS {pf['shadows']}",
+            f"ROCAS {pf['rocks']} · CINTURÓN {pf['belt']} · ZOOM {pf['zoom']:.2f}",
+            pf["quality"],
+        ]
+        w = max(f.measure(t) for t in lines) + 12
+        x, y = 10, 262
+        box = pygame.Surface((w, len(lines) * 10 + 8), pygame.SRCALPHA)
+        box.fill((4, 3, 12, 190))
+        c.blit(box, (x - 4, y - 4))
+        pygame.draw.rect(c, FAINT, (x - 4, y - 4, w, len(lines) * 10 + 8), 1)
+        for i, t in enumerate(lines):
+            col = TEXT if i == 0 else DIM
+            if i == 0 and pf["frame"] > 16.7:
+                col = (255, 200, 90)
+            f.draw(c, t, (x + 2, y + i * 10), col, 1, SHADOW)
 
     def draw_prompt(self, c: pygame.Surface, text: str, y: int) -> None:
         f = self.font
@@ -278,8 +354,10 @@ class HUD:
         c.blit(self._dither, (0, 0))
         f = self.font
         f.draw(c, "PAUSA", (W // 2, H // 2 - 50), TEXT, 4, SHADOW, "center")
-        lines = [("ESC", "CONTINUAR"), ("R", "VOLVER AL ÚLTIMO LUGAR SEGURO"),
-                 ("C", "CAMBIAR CÁMARA"), ("O", "VISTA ORBITAL"), ("M", "MAPA DEL SISTEMA"), ("Q", "SALIR")]
+        k = self.bindings.short if self.bindings is not None else (lambda a: a[0].upper())
+        lines = [("ESC", "CONTINUAR"), (k("respawn"), "VOLVER AL ÚLTIMO LUGAR SEGURO"),
+                 (k("camera"), "CAMBIAR CÁMARA"), (k("orbits"), "VISTA ORBITAL"), (k("map"), "MAPA DEL SISTEMA"),
+                 ("S", "AJUSTES"), ("Q", "SALIR")]
         y = H // 2 + 2
         for key, text in lines:
             f.draw(c, key, (W // 2 - 8, y), ACCENT, 1, SHADOW, "right")

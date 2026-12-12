@@ -544,9 +544,13 @@ def test_gas_giant_has_no_surface():
     for _ in range(int(2 / DT)):
         step(w, p, InputState())
         kinds += [e[0] for e in p.pop_events()]
-        if "gas" in kinds:
+        if "gas_enter" in kinds:
             break
-    assert "gas" in kinds and p.planet is not nimbus
+    # Sin superficie: se entra en la atmósfera (Etapa 6) y nunca se aterriza en ella.
+    assert "gas_enter" in kinds and p.planet is not nimbus and p.in_gas is nimbus
+    for _ in range(int(1 / DT)):
+        step(w, p, InputState())
+    assert not p.grounded and p.planet is not nimbus
 
 
 def test_large_planet_geysers_launch(world):

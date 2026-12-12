@@ -191,6 +191,9 @@ class LargeBodyVisual:
         Hs = np.take(self.H, ti)
         sd = r - Hs
         ground = sd <= 0
+        # Cada capa se calcula solo sobre los píxeles que la necesitan (índices en la lista 'sel').
+        gi = np.flatnonzero(ground)
+        si = np.flatnonzero(~ground)
 
         # Luz: esfera iluminada, con un mínimo nocturno.
         spin = planet.spin_angle
@@ -198,85 +201,116 @@ class LargeBodyVisual:
         LX, LY, LZ = lighting.light_for(planet)
         llx = np.float32(LX * cs + LY * ss)
         lly = np.float32(-LX * ss + LY * cs)
-        dirl = (lx * llx + ly * lly) / r
-        q = np.minimum(r * np.float32(1.0 / self.rmax), np.float32(1.0))
-        lam = q * dirl + np.sqrt(np.float32(1.0) - q * q) * np.float32(LZ)
-        lam *= np.float32(0.85)
-        lam += np.float32(0.15)
-        np.clip(lam, 0.0, 1.0, out=lam)
+        inv_rmax = np.float32(1.0 / self.rmax)
+        lz = np.float32(LZ)
         k5 = np.float32((1.0 - NIGHT_FLOOR) * (S.SHADE_LEVELS - 1))
-        light5 = lam * k5 + np.float32(NIGHT_FLOOR * (S.SHADE_LEVELS - 1))
-        base = light5 + bay
+        f5 = np.float32(NIGHT_FLOOR * (S.SHADE_LEVELS - 1))
 
-        # --- Material por píxel -------------------------------------------------
-        inv = np.float32(1.0 / self.texel)
-        hf = np.float32(self.half + 0.5)
-        fx = (lx * inv + hf).astype(np.int32)
-        fy = (ly * inv + hf).astype(np.int32)
-        np.clip(fx, 0, self.fsize - 1, out=fx)
-        np.clip(fy, 0, self.fsize - 1, out=fy)
-        fx *= self.fsize
-        fx += fy
-        matidx = np.take(self.face_mat, fx)
-        off = np.take(self.face_off, fx)
+        def dir_light(idx):
+            return (lx[idx] * llx + ly[idx] * lly) / r[idx]
+
+        def light(idx):
+            q = np.minimum(r[idx] * inv_rmax, np.float32(1.0))
+            lam = q * dir_light(idx) + np.sqrt(np.float32(1.0) - q * q) * lz
+            lam *= np.float32(0.85)
+            lam += np.float32(0.15)
+            np.clip(lam, 0.0, 1.0, out=lam)
+            return lam * k5 + f5 + bay[idx]
+
         has_emis = bool(self.emis_mat.any())
-        emis = np.take(self.face_emis, fx) if has_emis else None
-        if not self.gas:
-            depth = -sd
-            band = depth < np.float32(SUBSOIL_DEPTH)
-            top = depth < np.take(self.tops, ti)
-            matidx = np.where(band, np.where(top, np.take(self.surf6, ti), np.take(self.sub6, ti)), matidx)
-            boff = np.where(top, np.take(self.grain, ti) + (depth < np.float32(1.2)) * np.float32(0.9),
-                            off * np.float32(0.5) - np.float32(0.7))
-            off = np.where(band, boff, off)
-            if emis is not None:
-                emis = np.where(band & top, np.take(self.surf_emis, ti), np.where(band, np.float32(0), emis))
-        val = base + off
+        glow_e = np.float32(3.2 + 0.5 * math.sin(t * 2.4))
+        parts_i, parts_l = [], []
 
-        draw = ground
-        sky = ~ground
-        top_r = Hs
-        if self.has_sea:
-            shift = int(t * 9.0)
-            sea_w = np.take(self.sea_wave, (ti + shift) % n)
-            liquid = sky & (r < sea_w)
-            if liquid.any():
-                lava = self.sea_kind == 2
-                lm = (self.m_lava if lava else self.m_water) * S.SHADE_LEVELS
-                below = sea_w - r
-                lval = base + (below < np.float32(1.2)) * np.float32(1.0) - (below > np.float32(14)) * np.float32(1.0)
-                if lava:
-                    glow = np.float32(3.0 + 0.6 * math.sin(t * 2.4))
-                    lval = np.maximum(lval, bay * np.float32(0.5) + glow)
-                matidx = np.where(liquid, lm, matidx)
-                val = np.where(liquid, lval, val)
-                draw = draw | liquid
-                top_r = np.maximum(Hs, sea_w)
-                sky &= ~liquid
-        if emis is not None:
-            val = np.where(emis > 0, np.maximum(val, np.float32(3.2 + 0.5 * math.sin(t * 2.4))), val)
+        # --- Suelo: textura de la cara del planeta y franja superficial ----------
+        if gi.size:
+            tig = ti[gi]
+            inv = np.float32(1.0 / self.texel)
+            hf = np.float32(self.half + 0.5)
+            fx = (lx[gi] * inv + hf).astype(np.int32)
+            fy = (ly[gi] * inv + hf).astype(np.int32)
+            np.clip(fx, 0, self.fsize - 1, out=fx)
+            np.clip(fy, 0, self.fsize - 1, out=fy)
+            fx *= self.fsize
+            fx += fy
+            mat_g = np.take(self.face_mat, fx)
+            off_g = np.take(self.face_off, fx)
+            emis_g = np.take(self.face_emis, fx) if has_emis else None
+            if not self.gas:
+                depth = -sd[gi]
+                b = np.flatnonzero(depth < np.float32(SUBSOIL_DEPTH))
+                if b.size:
+                    tib, db = tig[b], depth[b]
+                    top = db < np.take(self.tops, tib)
+                    mat_g[b] = np.where(top, np.take(self.surf6, tib), np.take(self.sub6, tib))
+                    off_g[b] = np.where(top, np.take(self.grain, tib) + (db < np.float32(1.2)) * np.float32(0.9),
+                                        off_g[b] * np.float32(0.5) - np.float32(0.7))
+                    if emis_g is not None:
+                        emis_g[b] = np.where(top, np.take(self.surf_emis, tib), np.float32(0))
+            val_g = light(gi) + off_g
+            if emis_g is not None:
+                val_g = np.where(emis_g > 0, np.maximum(val_g, glow_e), val_g)
+            lvl_g = val_g.astype(np.int32)
+            np.clip(lvl_g, 0, S.SHADE_LEVELS - 1, out=lvl_g)
+            lvl_g += mat_g
+            parts_i.append(gi)
+            parts_l.append(lvl_g)
 
-        # Nubes: franja alta de la atmósfera.
-        alt = r - top_r
-        if self.clouds:
-            c0, c1 = atm_w * 0.35, atm_w * 0.6
-            cl = sky & (alt > c0) & (alt < c1) & (np.take(self.cloud_th, ti) > 0)
-            if cl.any():
-                matidx = np.where(cl, self.m_cloud * S.SHADE_LEVELS, matidx)
-                val = np.where(cl, base + np.float32(0.4), val)
-                draw = draw | cl
-                sky &= ~cl
+        # --- Cielo: líquido, nubes y atmósfera ----------------------------------
+        ai = si[:0]
+        if si.size:
+            rs_, tis, Hss = r[si], ti[si], Hs[si]
+            top_rs = Hss
+            rest = np.ones(si.size, dtype=bool)
+            if self.has_sea:
+                shift = int(t * 9.0)
+                sea_w = np.take(self.sea_wave, (tis + shift) % n)
+                liq = rs_ < sea_w
+                if liq.any():
+                    li = si[liq]
+                    lava = self.sea_kind == 2
+                    lm = (self.m_lava if lava else self.m_water) * S.SHADE_LEVELS
+                    below = sea_w[liq] - rs_[liq]
+                    lval = light(li) + (below < np.float32(1.2)) * np.float32(1.0) \
+                        - (below > np.float32(14)) * np.float32(1.0)
+                    if lava:
+                        glow = np.float32(3.0 + 0.6 * math.sin(t * 2.4))
+                        lval = np.maximum(lval, bay[li] * np.float32(0.5) + glow)
+                    if has_emis and not self.gas:
+                        e = np.take(self.surf_emis, ti[li])
+                        lval = np.where(e > 0, np.maximum(lval, glow_e), lval)
+                    lvl_l = lval.astype(np.int32)
+                    np.clip(lvl_l, 0, S.SHADE_LEVELS - 1, out=lvl_l)
+                    lvl_l += lm
+                    parts_i.append(li)
+                    parts_l.append(lvl_l)
+                    top_rs = np.maximum(Hss, sea_w)
+                    rest &= ~liq
+            alt_s = rs_ - top_rs
 
-        lvl = val.astype(np.int32)
-        np.clip(lvl, 0, S.SHADE_LEVELS - 1, out=lvl)
-        lvl += matidx
+            # Nubes: franja alta de la atmósfera.
+            if self.clouds:
+                c0, c1 = atm_w * 0.35, atm_w * 0.6
+                cand = np.flatnonzero(rest & (alt_s > c0) & (alt_s < c1))
+                if cand.size:
+                    cand = cand[np.take(self.cloud_th, tis[cand]) > 0]
+                    if cand.size:
+                        cidx = si[cand]
+                        lvl_c = (light(cidx) + np.float32(0.4)).astype(np.int32)
+                        np.clip(lvl_c, 0, S.SHADE_LEVELS - 1, out=lvl_c)
+                        lvl_c += self.m_cloud * S.SHADE_LEVELS
+                        parts_i.append(cidx)
+                        parts_l.append(lvl_c)
+                        rest[cand] = False
 
-        # Atmósfera con tramado.
-        h = alt * np.float32(1.0 / atm_w)
-        strength = np.float32(1.0) - h
-        strength *= strength
-        strength *= np.float32(0.35) + np.float32(0.6) * np.clip(dirl + np.float32(0.45), 0.0, 1.0)
-        atm = sky & (alt > 0) & (alt < np.float32(atm_w)) & (strength * np.float32(1.15) > bay)
+            # Atmósfera con tramado.
+            cand = np.flatnonzero(rest & (alt_s > 0) & (alt_s < np.float32(atm_w)))
+            if cand.size:
+                aidx = si[cand]
+                h = alt_s[cand] * np.float32(1.0 / atm_w)
+                strength = np.float32(1.0) - h
+                strength *= strength
+                strength *= np.float32(0.35) + np.float32(0.6) * np.clip(dir_light(aidx) + np.float32(0.45), 0.0, 1.0)
+                ai = aidx[strength * np.float32(1.15) > bay[aidx]]
 
         if self.pal32 is None or self.pal_fmt != (canvas.get_shifts(), canvas.get_bitsize()):
             self._map_palette(canvas)
@@ -284,21 +318,18 @@ class LargeBodyVisual:
         region = arr[x0:x1, y0:y1]
         nx, ny = x1 - x0, y1 - y0
         buf = region.reshape(nx * ny)
-        di = np.flatnonzero(draw)
-        if di.size:
-            buf[sel[di]] = self.pal32[lvl[di]]
-        ai = np.flatnonzero(atm)
+        for di, lv in zip(parts_i, parts_l):
+            buf[sel[di]] = self.pal32[lv]
         if ai.size:
             idx = sel[ai]
             cur = buf[idx]
             rs, gs, bs, _ = canvas.get_shifts()
-            k = np.uint32(0)
             out = np.zeros(idx.size, dtype=np.uint32)
             for sh, ac in ((rs, self.atm_col[0]), (gs, self.atm_col[1]), (bs, self.atm_col[2])):
                 ch = ((cur >> np.uint32(sh)) & np.uint32(255)).astype(np.float32)
                 ch = ch * np.float32(0.55) + np.float32(ac * 0.45)
                 out |= ch.astype(np.uint32) << np.uint32(sh)
-            buf[idx] = out | (cur & ~np.uint32(((255 << rs) | (255 << gs) | (255 << bs)) & 0xFFFFFFFF)) | k
+            buf[idx] = out | (cur & ~np.uint32(((255 << rs) | (255 << gs) | (255 << bs)) & 0xFFFFFFFF))
         region[...] = buf.reshape(nx, ny)
         del region, arr
         return True

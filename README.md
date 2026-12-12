@@ -1,216 +1,345 @@
 # planetary-sandbox
 2D planetary physics sandbox with radial gravity, procedural planets and exploration.
 
-![Planetary Sandbox](docs/screenshot.png)
+![Planetary Sandbox: Terra y la estación PUERTO ALBA](docs/screenshots/surface.png)
 
-> **En desarrollo (rama `claude/interplanetary-expansion`):** naves, economía, robot,
-> Sol físico, cinturón de asteroides y tres mundos exteriores ya están implementados;
-> parte de este README aún describe la versión anterior (lanzaderas, cinco mundos).
-> Estado real, etapas completadas y próximos pasos: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
+Un sandbox espacial en 2D inspirado en los mundos esféricos de los juegos de
+plataformas en el espacio. Eres un **robot explorador** en un sistema solar con
+un **Sol** de verdad, **ocho planetas grandes** que se recorren de punta a punta,
+lunas que **orbitan de verdad** (gravitación newtoniana), un **cinturón de
+asteroides** y un **gigante gaseoso** en el que puedes sumergirte. Recoges
+minerales, los vendes en estaciones, compras naves mejores y viajas entre
+mundos con piloto automático.
 
-Un sandbox espacial en 2D: un astronauta explora un sistema solar con **cinco
-grandes planetas** recorribles de punta a punta, lunas que **orbitan de verdad**
-(gravitación newtoniana integrada), un gigante gaseoso y asteroides. Camina
-alrededor de mundos esféricos, salta a las lunas cuando pasan por encima, viaja
-entre planetas con lanzaderas y **lanza rocas** que pueden quedar en órbita,
-estrellarse, fundirse en la lava o escapar del sistema. Todo el apartado visual
-se genera por código: no hay imágenes externas.
+Todo se genera por código: los gráficos (pixel art por píxel con tramado), los
+planetas, la música y los efectos de sonido. No hay imágenes, sonidos ni música
+externos.
+
+> Estado del desarrollo, etapas completadas y hoja de ruta: [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
 
 ## Requisitos e instalación
 
-- Python 3.12 o superior
-- [pygame-ce](https://pyga.me/) y NumPy
+- Python 3.12 o superior (probado con Python 3.13)
+- [pygame-ce](https://pyga.me/) 2.5 y NumPy (están en `requirements.txt`)
+
+Crea un entorno virtual dentro de la carpeta del proyecto:
 
 ```bash
 python -m venv .venv
 ```
 
+Actívalo en Linux o macOS:
+
 ```bash
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 ```
+
+O en Windows (PowerShell):
+
+```bash
+.venv\Scripts\Activate.ps1
+```
+
+(En el Símbolo del sistema de Windows, `cmd`, es `.venv\Scripts\activate.bat`. Si PowerShell
+bloquea el script, usa `cmd` o ejecuta directamente `.venv\Scripts\python main.py`.)
+
+Instala las dependencias:
 
 ```bash
 pip install -r requirements.txt
 ```
 
+Ejecuta el juego:
+
 ```bash
 python main.py
 ```
 
-`python main.py --scale 3` abre la ventana a 1920×1080 (el juego se dibuja a
-640×360 y se escala con un factor entero). Al arrancar se generan los mundos
-(unos segundos, con pantalla de carga).
+En Windows, si `python` no está en el PATH, usa `py main.py`. **El juego no se
+ha probado en Windows** (ver *Problemas conocidos*).
+
+Al arrancar se generan y pintan los mundos (unos segundos, con pantalla de carga).
+El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
+--scale 3` abre la ventana a 1920×1080. La escala también se puede cambiar en
+**Ajustes**, y `--scale` tiene prioridad sobre el valor guardado.
+
+### Archivos del jugador
+
+El perfil (créditos, minerales, naves), la partida (`savegame.json`: dónde está tu nave y el robot, hitos descubiertos y mundos visitados) y los ajustes se guardan en JSON en:
+
+- Windows: `%APPDATA%\PlanetarySandbox`
+- macOS: `~/Library/Application Support/PlanetarySandbox`
+- Linux: `$XDG_CONFIG_HOME/planetary-sandbox` (o `~/.config/planetary-sandbox`)
+
+Se guarda cada 30 s, al cerrar menús y al salir. Si sales en pleno vuelo o dentro
+del gigante gaseoso, al volver la nave está en el último sitio donde se posó y el
+robot a su lado. Para empezar una partida nueva conservando créditos y naves,
+borra `savegame.json`; un archivo dañado se ignora y la partida empieza de cero.
+
+Variables de entorno opcionales:
+
+- `PLANETARY_SANDBOX_HOME=<carpeta>` guarda todo en otra carpeta (instalación portátil o pruebas).
+- `PLANETARY_SANDBOX_MUTE=1` desactiva el audio por completo.
 
 ## Controles
+
+Estas son las teclas por defecto. Todas las acciones de teclado se pueden
+**reasignar en Ajustes → CONTROLES**, y la barra de ayuda de la pantalla muestra
+siempre las teclas asignadas en ese momento.
+
+### A pie
 
 | Tecla / ratón | Acción |
 |---|---|
 | **A / D** (o ← / →) | Caminar siguiendo la superficie |
-| **SHIFT** | Correr (para recorrer los planetas grandes) |
-| **ESPACIO** | Saltar (mantener = más alto). Bajo el agua: brazada |
+| **SHIFT** | Correr (gasta batería) |
+| **ESPACIO** | Saltar (mantener = más alto). En el aire, volver a pulsar enciende los **propulsores** (gastan batería). Bajo el agua: brazada |
+| **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga |
+| **B** | Llamar a la nave: viene sola con piloto automático hasta donde estés |
+| **I** o **TAB** | Inventario |
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
-| **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería, soltar F = lanzar |
+| **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería; soltar F = lanzar |
 | **O** | Vista orbital (órbitas, velocidades, esferas de influencia, trayectoria prevista) |
-| **M** | Vista de mapa del sistema (zoom lejano) |
-| **Rueda del ratón**, **+ / -** | Zoom (de la superficie a todo el sistema) |
+| **M** | Vista de mapa (zoom lejano). A bordo y posado: abre la navegación |
+| **Rueda del ratón**, **+ / -** | Zoom |
 | **Clic derecho y arrastrar** | Mirar alrededor (la vista vuelve sola al soltar) |
 | **Botón central**, **0** | Restablecer zoom y vista |
-| **C** | Cámara rotativa (sigue la curvatura) / cámara fija |
-| **G** | Mostrar los campos de gravedad de juego |
-| **H** | Mostrar / ocultar la ayuda de controles |
+| **C** | Cámara rotativa (gira con el robot) o fija |
+| **G** | Mostrar los campos de gravedad |
+| **H** | Mostrar u ocultar la ayuda de controles |
+| **F3** | Información de rendimiento (tiempos por frame, partículas, sombras) |
 | **R** | Volver al último lugar seguro |
-| **ESC** | Pausa (en pausa, **Q** sale) |
+| **ESC** | Pausa. En pausa: **S** abre Ajustes y **Q** sale |
 
-> Cambio respecto a la versión anterior: el **clic izquierdo** ahora lanza rocas;
-> para mirar alrededor se arrastra con el **clic derecho**.
+### En la nave
 
-### Lanzar rocas
+| Tecla | Acción |
+|---|---|
+| **E** junto a la nave | Subir. Se abre la **navegación**: elige destino con ↑/↓ y ENTER |
+| **E** a bordo y posado | Bajar |
+| **M** a bordo y posado | Abrir la navegación |
+| Durante el descenso en el gigante gaseoso | **S / W** bajar y subir, **A / D** desplazarse, **E** atracar en la estación flotante si estás cerca (o abrir la navegación para salir) |
 
-Mientras mantienes el clic (o F) aparecen la **flecha de puntería**, un
-**medidor de fuerza** y la **trayectoria prevista** de la roca, calculada con la
-misma gravedad que la simulación (incluye el movimiento futuro de las lunas y el
-rozamiento atmosférico). Una **X** marca el punto de impacto y un círculo con
-distancia marca la **máxima aproximación** a cada cuerpo cercano.
+El vuelo es automático: despegue, crucero (la ruta rodea el calor del Sol) y
+aterrizaje en el destino o en la plataforma de su estación.
 
-La velocidad inicial es **la velocidad del jugador + dirección × fuerza**
-(60–480 u/s): lanzar corriendo o desde una luna que se mueve cambia la
-trayectoria. Según cómo la lances, una roca puede:
+### Menús (estación, inventario, navegación, ajustes)
 
-- **quedar en órbita** de un planeta o de una luna. Una órbita que empieza en
-  el suelo vuelve a cortar el suelo, así que hay que lanzar desde más arriba que
-  la cima más alta: por ejemplo, sube a Pico Alba en Terra, salta y lánzala en
-  horizontal a ~230–260 u/s en lo alto del salto; o salta en la luna NIDO y
-  lánzala a ~150 u/s (o ~210 u/s en el sentido contrario). La trayectoria
-  prevista muestra si la órbita se cierra sin tocar el suelo;
-- **estrellarse** (se rompe en pedazos si llega rápido, o se queda posada sobre
-  la superficie y viaja con ella);
-- **fundirse** en la lava, **salpicar y frenarse** en el agua o **hundirse** en
-  el gigante gaseoso;
-- **escapar** del planeta (por encima de ~380 u/s desde Terra) o del sistema;
-- **desviarse** al pasar cerca de una luna, o ser **capturada** al rozar una
-  atmósfera.
+- **↑ / ↓** (o W / S) eligen. **ENTER** confirma. **ESC** cierra. Con el ratón: clic en pestañas, filas y botones; la rueda cambia de fila.
+- **1–9** o **← / →** cambian de pestaña (en Ajustes: **1–4** o **TAB**, y **← / →** cambian el valor elegido).
+- En la terminal: **ENTER** vende 1, **SHIFT+ENTER** vende el lote y **V** lo vende todo.
+- En Ajustes → CONTROLES: **ENTER** y después una tecla reasigna la acción (**ESC** cancela).
 
-El HUD muestra cuántas rocas hay activas (máximo configurable,
-`MAX_ROCKS = 48`) y el estado de la última: *EN ÓRBITA DE…*, *CAÍDA HACIA…*,
-*ESCAPANDO DE…*
+## Qué hay en el juego
 
-## El sistema solar
+![Despegue desde Terra](docs/screenshots/takeoff.png)
+
+### El robot
+
+- Animación procedural: piernas con cinemática inversa cuya zancada cambia con la gravedad local, y poses para caminar, correr, saltar, nadar, deslizarse por el hielo y usar los propulsores.
+- El **cable de carga** es físico (Verlet): cuelga, se arrastra y se suelta si te alejas demasiado del enchufe.
+- **Batería**:
+  - correr y los propulsores la gastan;
+  - se recarga sola con luz solar (despacio, nunca te deja tirado);
+  - se recarga rápido enchufando el **cable** a un **poste de carga**. Hay 15 en el sistema, incluidos los de cada estación, y enchufado también se repara.
+- **Integridad (salud)**:
+  - se regenera tras unos segundos sin daño;
+  - hacen daño el calor del Sol si te acercas demasiado, la lava (además te expulsa), la presión y los rayos dentro del gigante gaseoso.
+  - Al quedarte sin integridad, el robot se reinicia en el último lugar seguro **sin perder nada**.
+
+### Minerales y comercio
+
+Cada mundo tiene yacimientos que se recogen caminando sobre ellos y vuelven a
+dar mineral al cabo de 5 minutos. La mochila lleva 30 unidades, más la bodega de
+la nave activa.
+
+| Mineral | Rareza | Valor base | Dónde |
+|---|---|---|---|
+| HIERRO | Común | ¢8 | Terra, Titán, Ferrum, asteroides |
+| COBRE | Común | ¢12 | Terra, Verdant, Ferrum, lunas y asteroides |
+| HIELO AZUL | Común | ¢10 | Cryon, Glaciar, Bruma, Témpano |
+| AZUFRE | Común | ¢15 | Ignis, Brasa, Umbra |
+| OBSIDIANA | Poco común | ¢18 | Ignis, Brasa |
+| JADE | Poco común | ¢22 | Verdant, Nido, Umbra |
+| CUARZO | Poco común | ¢26 | Terra, Cryon, Selenita y varias lunas |
+| TITANIO | Raro | ¢34 | Titán, Ignis, Ferrum, asteroides |
+| HELIO-3 | Raro | ¢46 | Bolsas de gas en el interior de NIMBUS |
+| CRISTAL ESTELAR | Raro | ¢58 | Selenita |
+| XENOLITO | Exótico | ¢140 | Titán, Selenita, Umbra, Velo |
+
+Hay **cinco estaciones**:
+- PUERTO ALBA (Terra), MERCADO VERDE (Verdant), FORJA TITÁN (Titán) y PUESTO SELENE (Selenita);
+- **CÉFIRO**, una estación **flotante** en las nubes de NIMBUS.
+
+Cada estación paga más o menos según su demanda (▲/▼ en la lista). Todas tienen una plataforma donde la nave reposta.
+
+![Terminal de PUERTO ALBA](docs/screenshots/station.png)
+
+### Naves
+
+| Nave | Precio | Bodega | Combustible | Profundidad nominal | Mejora |
+|---|---|---|---|---|---|
+| GORRIÓN | inicial | 20 | 100 | 200 | — |
+| ALCOTÁN | ¢900 | 24 | 150 | 160 | Postquemador |
+| MULA | ¢1.500 | 90 | 220 | 260 | Bodega amplia |
+| SALAMANDRA | ¢2.600 | 34 | 200 | 320 | Escudo térmico |
+| NAUTILO | ¢3.800 | 40 | 280 | 600 | Sonda atmosférica y escudo térmico |
+
+Las naves se compran en la pestaña NAVES de cualquier estación; la nueva espera
+en la plataforma. El combustible se recarga deprisa en las plataformas de las
+estaciones (y en CÉFIRO) y despacio en cualquier sitio con luz.
+
+### El sistema solar
 
 | Cuerpo | Tipo | Radio | Identidad |
 |---|---|---|---|
-| **TERRA** | Planeta (inicio) | 380 | Océanos, playas, praderas, bosques, cordillera nevada, desierto y tundra |
-| **IGNIS** | Planeta volcánico | 340 | Lagos y ríos de lava, roca oscura, ceniza, crestas de obsidiana, géiseres, gran caldera |
-| **CRYON** | Gigante helado | 470 | Mares congelados (resbalan), glaciares, agujas de hielo, campos de grietas |
-| **VERDANT** | Mundo selvático | 520 | Selva, bosque profundo, pantanos, lagos, colinas y campos de flores; el Árbol Madre |
-| **TITAN** | Mundo rocoso colosal | 620 | El mayor: montañas de +200 u, cañones y cráteres profundos (Monte Titán, Cráter Abisal) |
-| NIMBUS | Gigante gaseoso | 700 | Bandas y una gran tormenta; **no tiene superficie** |
-| CENIZA, ÁMBAR | Lunas de Terra | 36, 58 | Ceniza pasa muy bajo: se puede saltar a ella cuando está encima |
-| NIDO | Luna de Verdant | 90 | Jardín con géiser |
-| LUMEN, GLACIAR | Lunas de Cryon | 54, 72 | Bosque bioluminiscente / hielo |
-| BRASA | Luna de Ignis | 105 | Forja volcánica con géiser |
-| PERLA, ESQUIRLA | Asteroides de Titán | 26, 18 | Esquirla orbita en sentido contrario y en órbita elíptica |
-| BRUMA, GUIJARRO | Satélites de Nimbus | 46, 22 | Luna de escarcha y asteroide en órbita elíptica |
+| **SOL** | Estrella | 320 | Ilumina cada mundo según su posición; su calor daña al acercarse |
+| **TERRA** | Planeta (inicio) | 380 | Océanos, ríos y lagos, playas, praderas, bosques, cordillera nevada |
+| **IGNIS** | Planeta volcánico | 340 | Lagos y ríos de lava, ceniza, obsidiana, géiseres, gran caldera |
+| **CRYON** | Gigante helado | 470 | Mares congelados (resbalan), glaciares, agujas de hielo |
+| **VERDANT** | Mundo selvático | 520 | Selva, pantanos, ríos y lagos; el Árbol Madre |
+| **TITAN** | Mundo rocoso colosal | 620 | Montañas, cañones y cráteres profundos |
+| **NIMBUS** | Gigante gaseoso | 700 | Sin superficie: se explora sumergiéndose en su atmósfera |
+| **SELENITA** | Mundo de cristal | 450 | Dunas de vidrio, catedrales de cuarzo, cristal estelar |
+| **FERRUM** | Coloso metálico | 900 | El mayor: llanuras de hierro, arcos magnéticos |
+| **UMBRA** | Mundo sombrío de metano | 560 | Lagos y ríos oscuros, flora luminiscente |
+| CANTO, ROCALLA, TÉMPANO | Asteroides del cinturón | 28–48 | Se puede aterrizar en ellos |
+| 14 lunas y asteroides | Satélites | 18–105 | CENIZA, ÁMBAR, NIDO, LUMEN, GLACIAR, BRASA, PERLA, ESQUIRLA, BRUMA, GUIJARRO, FACETA, ÓXIDO, YUNQUE, VELO |
 
-Las siete lunas originales se conservan como cuerpos secundarios (con sus
-biomas, decoración y fragmentos); los cinco planetas principales son de 3 a 6
-veces más grandes que la mayor de ellas.
+- Entre los planetas interiores y los exteriores hay un **cinturón de asteroides**:
+  - 160 **rocas grandes** con colisión. El piloto automático las esquiva. Si la nave choca, la roca se rompe, la nave rebota y pierde velocidad, y el robot a bordo recibe daño. El robot en el espacio rebota contra ellas, y las rocas que lanzas se rompen (si van muy rápido, rompen también la roca del cinturón). Una roca rota vuelve a formarse al cabo de 90 s.
+  - Alrededor de CANTO, ROCALLA y TÉMPANO hay una **zona despejada** sin rocas grandes, para aterrizar y despegar con seguridad.
+  - Miles de piedras pequeñas y polvo decorativos, sin colisión. Su densidad se ajusta en Ajustes y no cambia las rocas grandes.
+- Cada planeta grande tiene varias regiones con relieve y decoración propios y dos **hitos** que descubrir (16 en total).
+- Hay **64 fragmentos estelares** repartidos por el sistema.
 
-Cada planeta principal tiene **varias regiones** (5–9 biomas distintos que se
-suceden a lo largo del perímetro), relieve propio, decoración (árboles, palmeras,
-pinos, helechos, agujas de hielo, obsidiana, rocas…), **dos hitos**
-(Faro del Cabo, Pico Alba, Gran Caldera, Arco de Obsidiana, Aguja Boreal,
-Costillar Helado, Árbol Madre, Círculo de Piedra, Monte Titán, Cráter Abisal) y
-un **recurso** recolectable (cobre, obsidiana, hielo azul, semillas, hierro).
-El HUD lleva la cuenta de hitos descubiertos, recursos, mundos visitados y
-**fragmentos estelares** (42 en total).
+![Selenita y PUESTO SELENE](docs/screenshots/selenita.png)
 
-### Viajar
+### El gigante gaseoso NIMBUS
 
-- **Caminar** alrededor de cualquier planeta: la vuelta completa a Titán
-  corriendo dura ~21 s. El agua se cruza por el fondo (más lento) o nadando;
-  la lava expulsa al jugador hacia arriba; el hielo apenas frena.
-- **Saltar a una luna** cuando pasa por encima: su gravedad se suma a la del
-  planeta (por ejemplo, Ceniza sobre Terra).
-- **Lanzaderas** (plataformas doradas con flecha y nombre del destino): conectan
-  Terra con los otros cuatro planetas y Verdant con Titán. Como una "estrella
-  lanzadora", corrigen suavemente el rumbo al salir del campo del planeta de
-  origen; hay que estar un instante sobre ellas para que disparen.
-- **Géiseres**: en las lunas originales y en Ignis/Cryon.
+En la navegación, NIMBUS aparece con la marca ▼ y "DESCENSO ATMOSFÉRICO": la nave
+llega sobre las nubes y empieza a **descender**. La atmósfera tiene seis capas:
+
+| Capa | Profundidad | Rasgos |
+|---|---|---|
+| ALTA ATMÓSFERA | sobre las nubes | Viento suave |
+| NUBES DE AMONÍACO | 0–120 | Viento en contra; aquí flota CÉFIRO |
+| CINTURÓN DE TORMENTAS | 120–260 | Viento fuerte, tormentas con rayos |
+| NIEBLA DE AGUA | 260–420 | Visibilidad muy baja |
+| ABISMO DE HIDRÓGENO | 420–560 | Presión enorme |
+| HIDRÓGENO METÁLICO | 560 o más | Letal |
+
+- La **presión** crece exponencialmente y la **temperatura** linealmente con la profundidad.
+- Por debajo de la **profundidad nominal** de tu nave (o de los 90 del traje del robot), la presión daña.
+- Los **rayos** de las tormentas también dañan.
+- Las bolsas de **HELIO-3** son más ricas cuanto más hondas.
+- Si la nave queda destruida, se **remolca** a su último aterrizaje.
+- El robot también puede entrar a pie: se hunde despacio y sale con los propulsores.
+
+![Cinturón de tormentas de NIMBUS](docs/screenshots/nimbus_storm.png)
+
+![La estación flotante CÉFIRO](docs/screenshots/nimbus_cefiro.png)
+
+### Lanzar rocas
+
+Mientras mantienes el clic (o F) aparecen la flecha de puntería, un medidor de
+fuerza y la **trayectoria prevista**, calculada con la misma gravedad que la
+simulación. La velocidad inicial es **la velocidad del robot + dirección × fuerza**
+(60–480 u/s). Una roca puede quedar **en órbita** (hay que lanzarla desde más
+arriba que la cima más alta), **estrellarse** (se rompe si llega rápido),
+**fundirse** en la lava, **salpicar** en el agua o **escapar** del sistema.
+
+### Audio
+
+Toda la música y los efectos se **sintetizan al arrancar** (NumPy):
+- pasos sincronizados con la animación, salto, aterrizaje, propulsores, motor de la nave, rayos y truenos, comercio, menús, daño y más;
+- seis pistas generativas (superficie, espacio, gigante gaseoso, estación, sistema exterior, peligro) que cambian con **fundido cruzado** según dónde estás.
+
+- sonido ambiental según el bioma (viento en la nieve, el desierto o la ceniza; retumbar de la lava).
+
+Si el sistema no tiene audio, el juego funciona igual, sin sonido.
+
+### Efectos visuales
+
+![Nieve en Cryon](docs/screenshots/cryon_snow.png)
+
+- **Sombras** tramadas de la vegetación, las estaciones, las naves y el robot, proyectadas en sentido contrario al Sol (alargadas al amanecer y al atardecer, sin sombra de noche).
+- **Partículas ambientales** según la región: nieve, ceniza y brasas, polvo, esporas, destellos.
+- La vegetación alta se mece con el viento en los planetas con atmósfera.
+- **Temblor de cámara** en aterrizajes duros, rayos, despegues cercanos, choques y muerte.
+- Los menús se abren con una transición corta.
+- Al empezar un descenso en NIMBUS la cámara se aleja para que se vea la cima de nubes.
+
+### Ajustes
+
+ESC → **S**. Los cambios se aplican al momento y se guardan al cerrar.
+
+![Ajustes](docs/screenshots/settings.png)
+
+- **Gráficos**: escala de ventana (×1–×4), pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, información de rendimiento, efectos del gigante gaseoso (sin velo / velo / velo + bandas), densidad del cinturón, sombras y partículas ambientales (no / pocas / muchas).
+- **Audio**: volumen general, efectos, música y silenciar.
+- **Juego**: cámara rotativa, ayuda en pantalla, temblor de cámara y transiciones de menú.
+- **Controles**: reasignar cualquier acción o restaurar las teclas predeterminadas.
 
 ## Cómo funciona
 
 ```
-main.py          Punto de entrada (argumentos, arranque)
-game.py          Bucle: eventos -> InputState, simulación a paso fijo (120 Hz), lanzamiento de rocas,
-                 predicción, exploración (recursos/hitos), cámara, render
-settings.py      Constantes de física, órbitas, rocas, cámara y render
-system_config.py Configuración del sistema: cuerpos (PlanetSpec), lanzaderas, géiseres, fragmentos
-input_state.py   Estado de entrada desacoplado de pygame (permite pruebas y repeticiones)
+main.py           Punto de entrada (argumentos, arranque)
+game.py           Bucle: eventos, simulación a paso fijo (120 Hz), naves, salud, comercio, audio, cámara
+settings.py       Constantes de física, juego y render
+options.py        Ajustes del jugador (guardados en settings.json) y su aplicación
+system_config.py  Cuerpos del sistema (PlanetSpec), estaciones, postes de carga, fragmentos
+storage.py        Archivos del usuario (JSON, escritura atómica)
+savegame.py       Partida guardada: nave, robot, hitos y mundos visitados
+input_state.py    Estado de entrada desacoplado de pygame (permite pruebas)
+controls.py       Acciones y teclas reasignables
 
-physics.py       GravityField: gravedad de juego (radial, combinada) que siente el jugador
-orbital.py       OrbitalSystem: gravitación newtoniana entre cuerpos (leapfrog), choques, elementos orbitales
-rocks.py         RockSystem (rocas en arrays NumPy) y Predictor (trayectoria prevista)
-planet.py        Planet: perfil polar h(θ), normales, rotación, líquidos, fricción, regiones, masa
-worldgen.py      Generación de los planetas grandes: regiones, relieve, mares, materiales, decoración, hitos
-player.py        Player: suelo/aire/agua, lava, hielo, carrera, lanzaderas guiadas, bufanda (Verlet)
-world.py         Construcción del sistema, géiseres, lanzaderas, fragmentos; actualización
-entities.py      Geyser, Launcher y Shard
-particles.py     Partículas
+physics.py        GravityField: gravedad de juego que siente el robot
+orbital.py        OrbitalSystem: gravitación newtoniana (leapfrog), choques
+rocks.py          Rocas (arrays NumPy) y predicción de trayectoria
+planet.py         Planet: perfil polar del terreno, líquidos, regiones, allanado de plataformas
+worldgen.py       Generación de los planetas grandes: regiones, relieve, mares, ríos, lagos, hitos
+belt.py           Cinturón de asteroides: rocas con colisión, esquiva, grava y polvo
+gasgiant.py       Interior del gigante gaseoso: capas, presión, tormentas, HELIO-3, estación flotante
+player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, propulsores, cable
+robot.py          Esqueleto y animación procedural, batería y cable
+ships.py          Naves: despegue, crucero, aterrizaje, descenso atmosférico, rutas
+ship_designs.py   Modelos de nave y sus características
+economy.py        Minerales, inventario, precios, perfil
+stations.py       Estaciones comerciales y elección de su emplazamiento
+health.py         Salud y peligros del entorno
+lighting.py       Iluminación de cada cuerpo según el Sol
+world.py          Construcción y actualización del sistema
+entities.py       Géiseres, lanzaderas (heredadas, sin uso) y fragmentos
+particles.py      Partículas
+fx.py             Sombras, partículas ambientales y temblor de cámara
+audio.py          Síntesis de efectos y música, AudioManager
 
-procgen.py       Ruido, terreno, texturas y decoración procedurales (cuerpos pequeños)
-biomes.py        Paletas y estilos por bioma
-camera.py        Seguimiento suave, rotación alineada con la curvatura, zoom, arrastre
-renderer.py      Orquesta el dibujo: planetas, rocas, puntería, trayectoria, vista orbital, lanzaderas…
-planet_render.py Cuerpos pequeños por píxel (texturas precalculadas) y decoración con recorte por arco visible
-large_render.py  Planetas grandes y gigante gaseoso por píxel en coordenadas polares
-background.py    Nebulosa con tramado, estrellas con paralaje y sol
-hud.py           Interfaz, medidor de fuerza y pantalla de pausa
-pixelfont.py     Fuente bitmap 5×7 propia (con tildes)
-tests/           Pruebas de física, órbitas, rocas, planetas e integración (pytest)
+renderer.py       Orquesta el dibujo de todo
+large_render.py   Planetas grandes por píxel en coordenadas polares
+planet_render.py  Cuerpos pequeños por píxel
+gas_render.py     Velo atmosférico, tormentas, rayos y estación flotante
+star_render.py    El Sol
+robot_render.py   El robot
+ship_render.py    Las naves
+background.py     Nebulosa con tramado y estrellas con paralaje
+procgen.py, biomes.py   Ruido, texturas y paletas
+camera.py         Seguimiento suave, rotación con la curvatura, zoom
+hud.py, ui.py     Interfaz, menús y paneles
+pixelfont.py      Fuente bitmap 5×7 propia (con tildes)
+tests/            Pruebas (pytest)
 ```
 
 ### Dos gravedades (decisión de diseño)
 
-- **El jugador** usa la gravedad *de juego* del original: radial, intensa y
-  constante cerca de la superficie (700 u/s²), que se combina suavemente entre
-  cuerpos. Así caminar, saltar y aterrizar se sienten igual en todos los
-  planetas, sea cual sea su tamaño.
-- **Lunas, asteroides y rocas** usan **gravitación newtoniana**
-  `a = G·M / (r² + ε²)` de todos los cuerpos, integrada con **leapfrog**
-  (kick-drift-kick, simpléctico) a paso fijo configurable (`ORBIT_DT = 1/240 s`).
-  Cada cuerpo tiene una **esfera de influencia** (`soi_inner`/`soi_outer`): su
-  atracción se desvanece fuera de ella, lo que mantiene estables las lunas de
-  un sistema compacto (una aproximación de "cónicas parcheadas").
-- Los cinco planetas principales y Nimbus están **anclados** por defecto
-  (`fixed`), para que las lanzaderas y la navegación sean jugables; cualquier
-  cuerpo puede declararse libre en `system_config.py` y entonces se mueve y
-  choca (choques inelásticos con conservación del momento).
-- Las órbitas de las lunas **no están animadas**: se colocan con la velocidad
-  orbital inicial (circular o elíptica, `eccentricity`) y a partir de ahí todo
-  sale de la integración.
-- Las rocas son partículas de prueba (sin masa); sufren rozamiento en las
-  atmósferas (lo que permite la **captura atmosférica**).
-
-### Añadir un cuerpo
-
-Añade un `PlanetSpec` a `BODIES` en `system_config.py`: radio, `mass` u
-`orbital_g`, `parent` + `orbit_radius` (periapsis) + `eccentricity` +
-`orbit_phase` + `orbit_dir`, `spin`, bioma (o `recipe` para un planeta grande
-de `worldgen.RECIPES`), atmósfera (`atm_height`, `atm_density`). La física no
-necesita cambios.
-
-### Render
-
-- Se dibuja a 640×360 y se escala ×2 (pixel art nítido).
-- **Cuerpos pequeños:** texturas locales precalculadas y consultadas por píxel.
-- **Planetas grandes:** por píxel en coordenadas polares (perfil de terreno,
-  nivel del mar, capa superficial y subsuelo por región, agua/lava con oleaje,
-  nubes y atmósfera) más una "cara" gruesa del planeta (continentes, coladas de
-  lava, glaciares, cráteres) que lo hace reconocible de lejos. Solo se procesan
-  los píxeles del disco visible y se escribe con paleta de 32 bits.
-- Decoración recortada al arco visible (búsqueda binaria) y simplificada con
-  zoom lejano; los cuerpos fuera de pantalla no se procesan.
-- Luz direccional fija en el mundo y tramado Bayer fijo en pantalla.
+- **El robot** usa una gravedad *de juego*: radial, intensa y constante cerca de
+  la superficie, combinada suavemente entre cuerpos. Así caminar y saltar se
+  sienten igual en todos los planetas, sea cual sea su tamaño.
+- **Lunas, asteroides pequeños y rocas** usan **gravitación newtoniana**
+  integrada con *leapfrog* a paso fijo, con esferas de influencia que mantienen
+  estable el sistema.
+- El Sol, los planetas grandes y los asteroides del cinturón están **anclados**
+  para que la navegación sea jugable.
 
 ## Pruebas
 
@@ -222,33 +351,22 @@ pip install pytest
 python -m pytest -q
 ```
 
-57 pruebas. Además de las originales (adaptadas a la nueva disposición):
-órbita circular estable y órbita elíptica que cumple Kepler (periapsis,
-apoapsis, periodo, energía), lunas cuyo movimiento sale de la integración y
-siguen ligadas tras 2 minutos, captura atmosférica, escape, choque luna-planeta
-con conservación del momento y sin interpenetración, interacción luna-luna,
-roca en órbita de un planeta y de una luna (también lanzada desde lo alto de un salto, como en el juego), rocas que se rompen, se posan, se
-funden, salpican y se hunden, desvío por la gravedad de una luna, muchas rocas a
-la vez y reciclaje al llegar al máximo, rendimiento con 48 rocas y con 41
-cuerpos, los cinco planetas (tamaño, identidad, aspecto distinto de lejos,
-vuelta completa caminando, gravedad radial en todo el perímetro, salto),
-lanzaderas que llegan a su destino, agua/lava/hielo, gigante gaseoso, géiseres,
-y una partida conducida con eventos reales (lanzar con ratón y teclado,
-trayectoria real frente a la prevista, vista orbital, cámara que sigue la
-curvatura, recursos, hitos, mapa y fragmentos).
+Hay 200 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
+gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
+pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
+ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
 
-## Limitaciones conocidas
+## Problemas conocidos
 
-- El jugador no usa la gravedad newtoniana (ver *Dos gravedades*); la vista
-  orbital muestra su trayectoria prevista con su propia gravedad de juego.
-- Las rocas no chocan entre sí ni atraen a nada; las esferas de influencia
-  cortan la gravedad lejana, así que los sistemas no son N cuerpos "puros".
-- Los planetas principales están anclados (no orbitan una estrella).
-- Las lanzaderas llegan a su destino en la gran mayoría de los casos (36 de 40
-  vuelos simulados en cuatro momentos distintos), pero una luna en movimiento
-  puede interceptar el vuelo cerca del destino (entonces se aterriza en ella).
-- Una roca solo puede orbitar si se lanza desde más arriba que la cima más alta
-  del cuerpo; las ventanas de velocidad para orbitar una luna son estrechas.
-- La predicción de trayectoria cuesta ~10 ms y se recalcula cada 0,08 s.
-- Probado en Linux sin ventana real (SDL "dummy"); no probado en Windows ni con
-  aceleración gráfica.
+- **No probado en Windows ni en macOS.** Todo se ha desarrollado y probado en Linux, sin ventana real (controladores SDL `dummy`).
+- **Pantalla completa sin probar en un monitor real.** Con el controlador `dummy` se activa sin errores; si falla, el juego vuelve a ventana y avisa.
+- **Audio sin escuchar.** Se ha comprobado que los sonidos se generan y se reproducen en sus canales, pero no se han escuchado: la mezcla puede necesitar ajustes.
+- **Rendimiento** (Linux sin ventana, sin GPU, a 640×360):
+  - 10–15 ms por frame en la superficie (Terra, Verdant, Umbra, Cryon) con todos los efectos; 10–12 ms con los efectos bajos;
+  - 7–12 ms en vuelo y en el gigante gaseoso;
+  - 10–17 ms cerca de los planetas exteriores.
+
+  En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
+- En el cinturón solo chocan las rocas grandes (la grava es decorativa), y las rocas lanzadas no chocan entre sí.
+- Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.

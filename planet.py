@@ -183,7 +183,8 @@ class Planet:
             lw = self.large
             for i in range(i0, i1 + 1):
                 j = i % n
-                if lw.sea_level[j] > 0 and lw.sea_level[j] > h[j]:
+                # Solo se seca lo que la plataforma ha dejado por encima del agua.
+                if lw.sea_level[j] > 0 and h[j] >= lw.sea_level[j]:
                     lw.sea_level[j] = 0.0
         keep = []
         for d in self.decorations:
@@ -298,6 +299,12 @@ class Planet:
         if self.large is None:
             return self.biome.subtitle
         return self.large.region_names[self._region[self._index(local_angle)]]
+
+    def region_key_at(self, local_angle: float) -> str:
+        """Clave de la región (planetas grandes) o del bioma (cuerpos pequeños)."""
+        if self.large is None:
+            return self.biome.key
+        return self.large.recipe.regions[self._region[self._index(local_angle)]][0]
 
     def surface_ramp_at(self, local_angle: float) -> list:
         if self.large is None:
