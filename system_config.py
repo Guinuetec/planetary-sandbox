@@ -94,9 +94,13 @@ BODIES = [
                orbit_phase=3.6, orbital_g=30),
 ]
 
-# Lanzaderas: géiseres de impulso dirigidos que conectan los planetas principales.
-# (planeta origen, planeta destino, potencia)
-LAUNCHERS = [
+# Las naves (ships.py) son ahora el transporte entre planetas y sustituyen a las
+# lanzaderas. El mecanismo de lanzadera (entities.Launcher) sigue disponible:
+# LAUNCHERS admite entradas (origen, destino, potencia). LEGACY_LAUNCHERS guarda
+# las potencias calibradas para la disposición anterior del sistema.
+LAUNCHERS = []
+
+LEGACY_LAUNCHERS = [
     # (origen, destino, potencia) · potencias calibradas por simulación del vuelo
     # del jugador (tests/test_expansion.py comprueba que cada una llega a su destino).
     ("TERRA", "VERDANT", 900.0), ("TERRA", "TITAN", 840.0), ("TERRA", "CRYON", 860.0),

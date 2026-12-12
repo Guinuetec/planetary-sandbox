@@ -132,3 +132,10 @@ START_CREDITS = 0
 STARTER_SHIP = "GORRION"
 RESOURCE_RESPAWN = 300.0    # s hasta que un yacimiento agotado vuelve a dar mineral
 STATION_REACH = 16.0        # distancia al terminal para abrir el comercio
+
+# --- Naves ---------------------------------------------------------------------
+SHIP_ACCEL = 700.0          # u/s² del piloto automático
+SHIP_PAD_REFUEL = 30.0      # combustible/s en la plataforma de una estación
+SHIP_SOLAR_REFUEL = 0.5     # combustible/s posada en cualquier sitio con luz (nunca te deja tirado)
+SHIP_BOARD_REACH = 26.0     # distancia para subir a la nave (u)
+SHIP_CRUISE_ZOOM = 0.32     # zoom de cámara durante el crucero

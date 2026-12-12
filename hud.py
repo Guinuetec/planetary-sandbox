@@ -29,10 +29,11 @@ STATE_LABEL = {
     "transition": ("TRANSICIÓN", (255, 196, 80)),
     "drift": ("INGRAVIDEZ", (255, 110, 120)),
     "water": ("BAJO EL AGUA", (120, 190, 255)),
+    "space": ("A BORDO · VUELO", (140, 220, 255)),
 }
 
-CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR (OTRA VEZ EN EL AIRE: PROPULSORES) · E INTERACTUAR · I INVENTARIO",
-            "CLIC IZQ. LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
+CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E INTERACTUAR / SUBIR A LA NAVE · B LLAMAR NAVE",
+            "I INVENTARIO · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
 class HUD:
@@ -88,6 +89,8 @@ class HUD:
         # Integridad (salud).
         if "health" in info:
             self.draw_health(c, x, y2 + 36, info)
+        if info.get("ship"):
+            self.draw_ship(c, x, y2 + 59, info["ship"])
 
         # Brújula de gravedad (dirección en pantalla).
         cx, cy = x + 161, y2 + 15
@@ -209,6 +212,25 @@ class HUD:
                 pygame.draw.rect(c, bcol, (bx, y + 2, int(bw * b), 3))
             tag = "CARGANDO" if info.get("battery_charging") else f"{b * 100:.0f}%"
             f.draw(c, tag, (bx + bw + 6, y), (120, 255, 180) if info.get("battery_charging") else DIM, 1, SHADOW)
+
+    def draw_ship(self, c: pygame.Surface, x: int, y: int, ship: dict) -> None:
+        """Nave activa: nombre, estado, destino y combustible."""
+        f = self.font
+        col = (140, 220, 255)
+        f.draw(c, "NAVE", (x + 7, y), DIM, 1, SHADOW)
+        pygame.draw.rect(c, col, (x, y + 3, 3, 3))
+        bx, bw = x + 66, 96
+        k = max(0.0, min(1.0, ship["fuel"]))
+        fcol = (255, 200, 90) if k > 0.2 else HEALTH_LOW
+        pygame.draw.rect(c, SHADOW, (bx - 1, y + 1, bw + 2, 5))
+        pygame.draw.rect(c, FAINT, (bx - 1, y + 1, bw + 2, 5), 1)
+        if int(bw * k) > 0:
+            pygame.draw.rect(c, fcol, (bx, y + 2, int(bw * k), 3))
+        f.draw(c, f"{k * 100:.0f}%", (bx + bw + 6, y), DIM, 1, SHADOW)
+        where = ship["where"]
+        verb = "HACIA" if ship["flying"] else "EN"
+        text = f"{ship['name']} · {ship['state']} {verb} {where}" if where else f"{ship['name']} · {ship['state']}"
+        f.draw(c, text, (x + 7, y + 10), col if ship["boarded"] else DIM, 1, SHADOW)
 
     def draw_prompt(self, c: pygame.Surface, text: str, y: int) -> None:
         f = self.font

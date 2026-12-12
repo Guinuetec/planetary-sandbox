@@ -495,3 +495,131 @@ class InventoryUI(Panel):
         self.tab = 2
         draw_inventory_body(self, c, rect, rect.top + 46)
         self.draw_footer(c, rect, [("I / ESC CERRAR", ("close",), True)])
+
+
+# ---------------------------------------------------------------------------
+# Navegación de la nave (elegir destino)
+# ---------------------------------------------------------------------------
+KIND_NAMES = {"planet": "PLANETA", "moon": "LUNA", "asteroid": "ASTEROIDE", "gas": "GIGANTE GASEOSO"}
+
+
+class NavigationUI(Panel):
+    def __init__(self, game):
+        super().__init__(game)
+        self._rows = None
+
+    def rows(self) -> list:
+        if self._rows is None:
+            g = self.g
+            ship = g.ship
+            out = []
+            for p in g.world.planets:
+                if not g.world.can_land(p) or p is ship.planet:
+                    continue
+                st = g.world.station_on(p)
+                d = (p.center - ship.pos).length() - p.max_radius
+                out.append((p, st, d, ship.trip_fuel(g.world, p)))
+            out.sort(key=lambda r: r[2])
+            self._rows = out
+        return self._rows
+
+    def activate(self, mod_all: bool = False) -> None:
+        rows = self.rows()
+        if not rows:
+            return
+        p, st, d, cost = rows[min(self.sel, len(rows) - 1)]
+        res = self.g.launch_ship(p, st)
+        if res == "ok":
+            self.close()
+        elif res == "fuel":
+            self.say("COMBUSTIBLE INSUFICIENTE · REPOSTA EN UNA ESTACIÓN O AL SOL", BAD)
+
+    def draw(self, c: pygame.Surface, t: float) -> None:
+        self.hits = []
+        self.w.veil(c)
+        rect = self.RECT
+        ship = self.g.ship
+        d = ship.design
+        self.w.panel(c, rect, "NAVEGACIÓN", CYAN)
+        f = self.w.font
+        f.draw(c, f"{d.name} · DESDE {ship.planet.name if ship.planet else 'ESPACIO'}",
+               (rect.left + 10 + f.measure("NAVEGACIÓN", 2) + 10, rect.top + 13), DIM, 1, SHADOW)
+        f.draw(c, "COMBUSTIBLE", (rect.right - 150, rect.top + 10), DIM, 1, SHADOW)
+        self.w.bar(c, rect.right - 150, rect.top + 22, 136, ship.fuel / d.fuel, ACCENT)
+        f.draw(c, f"{ship.fuel:.0f}/{d.fuel:.0f} · ALCANCE {ship.range_left() / 1000:.1f}K U", (rect.right - 12, rect.top + 30),
+               TEXT, 1, SHADOW, "right")
+        rows = self.rows()
+        x, y = rect.left + 10, rect.top + 46
+        f.draw(c, "DESTINO", (x + 2, y), FAINT, 1)
+        f.draw(c, "DIST.", (x + 150, y), FAINT, 1)
+        f.draw(c, "COMB.", (x + 200, y), FAINT, 1)
+        y += 12
+        self.sel = min(self.sel, max(0, len(rows) - 1))
+        first = max(0, min(self.sel - 8, len(rows) - 17))
+        for i in range(first, min(len(rows), first + 17)):
+            p, st, dist, cost = rows[i]
+            r = pygame.Rect(x - 4, y - 2, 252, 13)
+            if i == self.sel:
+                pygame.draw.rect(c, ROW_SEL, r)
+                pygame.draw.rect(c, FAINT, r, 1)
+            ok = cost <= ship.fuel
+            pygame.draw.rect(c, p.biome.atmosphere, (x, y + 2, 4, 4))
+            f.draw(c, p.name + (" ¢" if st else ""), (x + 8, y), TEXT if ok else DIM, 1, SHADOW)
+            f.draw(c, f"{dist / 1000:.1f}K", (x + 150, y), DIM, 1, SHADOW)
+            f.draw(c, f"{cost:.0f}", (x + 200, y), GOOD if ok else BAD, 1, SHADOW)
+            self.hits.append((r, ("row", i)))
+            y += 13
+        # Mapa esquemático del sistema con la ruta.
+        card = pygame.Rect(rect.left + 270, rect.top + 46, rect.width - 282, rect.height - 72)
+        pygame.draw.rect(c, SHADOW, card)
+        pygame.draw.rect(c, FAINT, card, 1)
+        w = self.g.world
+        ext = max((p.center.length() + p.max_radius) for p in w.planets) * 1.05
+        scale = min(card.width, card.height) / (2 * ext)
+        cen = Vector2(card.center)
+
+        def mp(v):
+            return cen + Vector2(v) * scale
+
+        for p in w.planets:
+            if p.kind in ("planet", "gas") or p.kind == "star":
+                rr = p.center.length() * scale
+                if rr > 3 and p.kind != "star":
+                    pygame.draw.circle(c, (30, 28, 50), (int(cen.x), int(cen.y)), int(rr), 1)
+        belt = getattr(w, "belt", None)
+        if belt is not None:
+            for rad in (belt.inner, belt.outer):
+                pygame.draw.circle(c, (60, 50, 40), (int(cen.x), int(cen.y)), int(rad * scale), 1)
+        for p in w.planets:
+            q = mp(p.center)
+            if p.kind == "star":
+                pygame.draw.circle(c, (255, 200, 90), (int(q.x), int(q.y)), 4)
+            else:
+                rad = 2 if p.kind in ("planet", "gas") else 1
+                pygame.draw.circle(c, p.biome.atmosphere, (int(q.x), int(q.y)), rad)
+        if rows:
+            p, st, dist, cost = rows[self.sel]
+            a, b = mp(ship.pos), mp(p.center)
+            route = [ship.pos] + [wp for wp in plan_route_for_ui(self.g, p) if wp is not None] + [p.center]
+            prev = mp(route[0])
+            for v in route[1:]:
+                cur = mp(v)
+                n = max(2, int((cur - prev).length() / 3))
+                for k in range(n):
+                    if (k + int(t * 8)) % 2 == 0:
+                        q = prev.lerp(cur, k / n)
+                        c.set_at((int(q.x), int(q.y)), ACCENT)
+                prev = cur
+            pygame.draw.circle(c, ACCENT, (int(b.x), int(b.y)), 4, 1)
+            pygame.draw.circle(c, CYAN, (int(a.x), int(a.y)), 2)
+            f.draw(c, f"{p.name} · {KIND_NAMES.get(p.kind, '')}", (card.left + 6, card.top + 5), TEXT, 1, SHADOW)
+            f.draw(c, ("ESTACIÓN " + st.name) if st else "SIN ESTACIÓN", (card.left + 6, card.top + 16),
+                   GOOD if st else DIM, 1, SHADOW)
+            eta = dist / d.speed + 6
+            f.draw(c, f"TIEMPO ESTIMADO {eta:.0f} S", (card.left + 6, card.bottom - 12), DIM, 1, SHADOW)
+        self.draw_footer(c, rect, [("ENTER DESPEGAR", ("do", "one"), bool(rows)), ("ESC CERRAR", ("close",), True)])
+
+
+def plan_route_for_ui(game, dest):
+    from ships import plan_route
+    return plan_route(game.world, game.ship.pos, dest, game.ship.planet)

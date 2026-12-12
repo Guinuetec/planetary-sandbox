@@ -100,6 +100,11 @@ class World:
         self.stations = build_stations(self, C.STATIONS if stations is None else stations)
         for st in self.stations:
             self.chargers.append(st.charger)
+        # Se aparece junto a la estación de inicio (donde espera la nave), en terreno seco.
+        home = next((st for st in self.stations if st.planet is start), None)
+        if home is not None:
+            from stations import Station
+            self.spawn_angle = self.dry_angle_near(start, home.angle - (Station.HALF_WIDTH + 36.0) / start.radius, 0.3)
         for i, p in enumerate(self.planets):
             self.orbits.rmax[i] = p.max_radius
             self.orbits.radius[i] = p.collision_radius
@@ -114,6 +119,7 @@ class World:
                        for st in self.stations):
                     continue
                 self.chargers.append(ChargingPost(p, ang))
+        self.ships: list = []
         self.time = 0.0
         self.inventory: dict[str, int] = {}     # (compatibilidad) el inventario real está en Profile
         self.discovered: set[str] = set()
@@ -209,6 +215,24 @@ class World:
     @property
     def landmarks_total(self) -> int:
         return sum(1 for _ in self.landmarks)
+
+    def can_land(self, planet) -> bool:
+        """¿Puede una nave aterrizar en este cuerpo? (superficie sólida o estación flotante)."""
+        return planet.solid or self.station_on(planet) is not None
+
+    def add_ship(self, design, planet=None, angle=None):
+        """Coloca la nave del jugador (por defecto en la plataforma de la estación de inicio)."""
+        from ships import Ship
+        if planet is None:
+            st = self.station_on(self.spawn_planet) or (self.stations[0] if self.stations else None)
+            if st is not None:
+                planet, angle = st.planet, st.pad_angle
+            else:
+                planet = self.spawn_planet
+                angle = self.dry_angle_near(planet, self.spawn_angle + 60.0 / planet.radius)
+        ship = Ship(design, planet, angle, self)
+        self.ships[:] = [ship]
+        return ship
 
     def station_on(self, planet):
         return next((st for st in self.stations if st.planet is planet), None)

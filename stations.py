@@ -69,9 +69,15 @@ def build_stations(world, config) -> list[Station]:
         if p.kind == "gas":
             continue            # las estaciones flotantes se crean aparte (gigante gaseoso)
         want = entry.get("angle")
+        search = 1.2
         if want is None:
-            want = world.spawn_angle + 260.0 / p.radius if p is world.spawn_planet else 0.9
-        ang = best_site(p, want)
+            if p is world.spawn_planet:
+                # Junto a la aparición (lado diurno): se busca sitio solo en las cercanías.
+                want = world.spawn_angle + (Station.HALF_WIDTH + 60.0) / p.radius
+                search = 0.45
+            else:
+                want = 0.9
+        ang = best_site(p, want, search)
         p.flatten(ang, Station.HALF_WIDTH)
         out.append(Station(p, ang, name, entry.get("demand")))
     return out

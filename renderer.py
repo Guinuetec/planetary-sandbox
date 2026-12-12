@@ -14,6 +14,7 @@ import lighting
 from economy import MINERALS
 from planet_render import PlanetRenderer
 from robot_render import draw_robot
+from ship_render import draw_ship
 from rocks import FLYING
 
 OUTLINE = (18, 14, 28)
@@ -48,7 +49,8 @@ class Renderer:
             self.planets.visual(p)
 
     # ------------------------------------------------------------------
-    def draw(self, world, player, cam, alpha: float, aim=None, player_path=None) -> None:
+    def draw(self, world, player, cam, alpha: float, aim=None, player_path=None, ships=(),
+             hide_player: bool = False) -> None:
         c = self.canvas
         t = world.time
         self.background.draw(c, cam, t)
@@ -83,11 +85,36 @@ class Renderer:
 
         self._draw_rocks(world.rocks, cam)
         self._draw_particles(world.particles, cam)
-        pos, up_angle = player.render_state(alpha)
-        self._draw_shadow(player, pos, world, cam)
-        draw_robot(c, player, pos, up_angle, cam, player.time)
+        for ship in ships:
+            self._draw_ship(ship, cam, t)
+        if not hide_player:
+            pos, up_angle = player.render_state(alpha)
+            self._draw_shadow(player, pos, world, cam)
+            draw_robot(c, player, pos, up_angle, cam, player.time)
         if aim is not None:
             self._draw_aim(aim, world, cam, t)
+
+    def _draw_ship(self, ship, cam, t: float) -> None:
+        c = self.canvas
+        z = cam.zoom
+        W, H = c.get_size()
+        sc = cam.world_to_screen(ship.pos)
+        reach = ship.design.length * z + 20
+        if not (-reach < sc.x < W + reach and -reach < sc.y < H + reach):
+            return
+        # En vuelo la nave se dibuja con un tamaño mínimo legible (también con zoom de crucero).
+        scale = max(z, 14.0 / ship.design.length) if ship.flying else z
+        if ship.design.length * scale < 3:
+            pygame.draw.circle(c, (140, 220, 255), (int(sc.x), int(sc.y)), 1)
+            if ship.flying:
+                c.set_at((int(sc.x), int(sc.y)), (255, 230, 160))
+            return
+        fwd = cam.world_vec_to_screen(ship.forward)
+        up = cam.world_vec_to_screen(ship.up)
+        flip = Vector2(fwd.y, -fwd.x).dot(up) < 0
+        lx, ly, lz = lighting.light_dir(ship.pos.x, ship.pos.y)
+        light = max(0.0, min(1.0, 0.35 + 0.65 * (ship.up.dot(Vector2(lx, ly)) * 0.5 + 0.5)))
+        draw_ship(c, ship.design, sc, fwd, scale, t, gear=ship.gear, thrust=ship.thrust, light=light, flip=flip)
 
     # ------------------------------------------------------------------
     # Rocas, puntería y órbitas

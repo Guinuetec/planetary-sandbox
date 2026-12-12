@@ -12,7 +12,7 @@ from controls import Bindings
 from economy import MINERALS, Profile
 import storage
 from ship_designs import SHIPS
-from ui import InventoryUI, StationUI
+from ui import InventoryUI, NavigationUI, StationUI
 from health import environment_damage, star_heat
 from hud import HUD
 from input_state import InputState
@@ -90,6 +90,14 @@ class Game:
         self.heat = 0.0                   # 0..1 calor estelar en la posición del jugador
         self.deaths = 0
 
+        # Nave activa: posada en la plataforma de la estación de inicio.
+        if self.world.ships:
+            self.ship = self.world.ships[0]
+        else:
+            self.ship = self.world.add_ship(SHIPS[self.profile.active_ship])
+        self.boarded = False
+        self.ship_prev = Vector2(self.ship.pos)
+
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
@@ -150,6 +158,8 @@ class Game:
                 self.interact()
             elif act == "inventory":
                 self.open_ui(InventoryUI(self))
+            elif act == "summon":
+                self.summon_ship()
             elif act == "fields":
                 self.renderer.show_fields = not self.renderer.show_fields
             elif act == "orbits":
@@ -157,7 +167,10 @@ class Game:
                 self.hud.toast("VISTA ORBITAL " + ("ACTIVADA" if self.renderer.show_orbits else "DESACTIVADA"),
                                (140, 220, 255))
             elif act == "map":
-                self.toggle_map()
+                if self.boarded and self.ship.landed:
+                    self.open_ui(NavigationUI(self))
+                else:
+                    self.toggle_map()
             elif act == "help":
                 self.hud.show_help = not self.hud.show_help
             elif act == "zoom_in":
@@ -241,10 +254,18 @@ class Game:
     def interact(self) -> str | None:
         """Acción contextual. Devuelve qué se ha hecho (útil para pruebas)."""
         p = self.player
+        if self.boarded:
+            if self.ship.landed:
+                self.disembark()
+                return "disembark"
+            return None
         st = self.nearest_terminal()
         if st is not None and p.grounded:
             self.open_ui(StationUI(self, st))
             return "station"
+        if self.near_ship():
+            self.board()
+            return "board"
         if p.cable.connected:
             self._unplug()
             self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
@@ -269,14 +290,112 @@ class Game:
     def interaction_prompt(self) -> str:
         p = self.player
         key = self.bindings.label("interact")
+        if self.boarded:
+            if self.ship.landed:
+                return f"{key} BAJAR · {self.bindings.label('map')} NAVEGACIÓN"
+            return ""
         st = self.nearest_terminal()
         if st is not None and p.grounded:
             return f"{key} TERMINAL DE {st.name}"
+        if self.near_ship():
+            return f"{key} SUBIR A {self.ship.design.name}"
         if p.cable.connected:
             return f"{key} DESCONECTAR CABLE"
         if self.nearest_charger() is not None:
             return f"{key} CONECTAR CABLE DE CARGA"
         return ""
+
+    # ------------------------------------------------------------------
+    # Nave
+    # ------------------------------------------------------------------
+    def near_ship(self) -> bool:
+        p, sh = self.player, self.ship
+        return (sh.landed and p.grounded and p.planet is sh.planet
+                and (sh.door_pos() - p.body_center).length() < S.SHIP_BOARD_REACH)
+
+    def board(self) -> None:
+        self._unplug()
+        self.charging = False
+        self.boarded = True
+        self.ship_prev = Vector2(self.ship.pos)
+        self.hud.toast("A BORDO DE " + self.ship.design.name, (140, 220, 255))
+        self.open_ui(NavigationUI(self))
+
+    def disembark(self) -> None:
+        sh = self.ship
+        self.boarded = False
+        planet = sh.planet
+        # Bajar junto a la puerta, del lado de popa.
+        off = -sh.facing * (sh.design.length * 0.55 + 6) / max(planet.radius, 1.0)
+        ang = self.world.dry_angle_near(planet, sh.angle + off, 0.2)
+        self.player.spawn_on(planet, ang)
+        self.safe_spot = (planet, ang)
+        self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
+        self.hud.toast("DESEMBARCO EN " + planet.name, (180, 200, 255))
+
+    def launch_ship(self, dest, station=None) -> str:
+        """Ordena a la nave despegar hacia 'dest' (con el jugador a bordo)."""
+        res = self.ship.start_trip(self.world, dest, station)
+        if res == "ok":
+            self.boarded = True
+            if self.map_view:
+                self.toggle_map()
+            self.hud.toast(f"RUMBO A {dest.name} · COMBUSTIBLE {self.ship.trip_cost:.0f}", (255, 214, 110))
+        return res
+
+    def summon_ship(self) -> str:
+        """Llama a la nave (piloto automático gratuito) al planeta donde está el jugador."""
+        p, sh = self.player, self.ship
+        if self.boarded:
+            return "boarded"
+        if not sh.landed:
+            self.hud.toast("LA NAVE YA ESTÁ EN VUELO", (255, 170, 120))
+            return "busy"
+        if not p.grounded or p.planet is None or not self.world.can_land(p.planet):
+            self.hud.toast("NECESITAS SUELO FIRME PARA LLAMAR A LA NAVE", (255, 170, 120))
+            return "ground"
+        if sh.planet is p.planet:
+            self.hud.toast(f"{sh.design.name} YA ESTÁ EN {p.planet.name}", (180, 200, 255))
+            return "same"
+        side = 70.0 / max(p.planet.radius, 1.0)
+        res = sh.start_trip(self.world, p.planet, None, free=True, site_angle=p.local_angle + side)
+        if res == "ok":
+            self.hud.toast(f"{sh.design.name} EN CAMINO (PILOTO AUTOMÁTICO)", (140, 220, 255))
+        return res
+
+    def _update_ship(self, dt: float) -> None:
+        w, sh = self.world, self.ship
+        self.ship_prev = Vector2(sh.pos)
+        sh.update(dt, w)
+        if sh.flying and sh.thrust > 0.05 and w.time % 0.05 < dt:
+            back = -sh.forward
+            w.particles.burst(sh.pos + back * sh.design.length * 0.5, back, 2, 90 * sh.thrust,
+                              (255, 190, 110), spread=0.25, life=0.35, fade_color=(60, 40, 60))
+        for ev, body in sh.pop_events():
+            if ev == "takeoff":
+                n = body.radial(sh.angle)
+                w.particles.burst(body.surface_point(sh.angle), n, 24, 80, body.biome.atmosphere,
+                                  spread=1.4, life=0.8, fade_color=(40, 40, 50))
+            elif ev == "cruise":
+                if self.boarded:
+                    self.hud.toast("PILOTO AUTOMÁTICO · CRUCERO", (140, 220, 255))
+            elif ev == "approach":
+                if self.boarded:
+                    self.hud.toast("APROXIMACIÓN A " + body.name, (255, 214, 110))
+            elif ev == "landed":
+                n = body.radial(sh.angle)
+                w.particles.burst(body.surface_point(sh.angle), n, 30, 70, body.biome.atmosphere,
+                                  spread=1.5, life=0.9, fade_color=(40, 40, 50))
+                if self.boarded:
+                    self.hud.announce(body.name, "ATERRIZAJE COMPLETADO")
+                    self.disembark()
+                else:
+                    self.hud.toast(f"{sh.design.name} HA ATERRIZADO EN {body.name}", (140, 220, 255))
+        if self.boarded:
+            p = self.player
+            p.prev_pos = Vector2(self.ship_prev)
+            p.pos = Vector2(sh.pos)
+            p.vel = Vector2(sh.vel)
 
     # ------------------------------------------------------------------
     # Economía
@@ -290,6 +409,14 @@ class Game:
 
     def on_active_ship_changed(self, station=None) -> None:
         self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
+        design = SHIPS[self.profile.active_ship]
+        if design is not self.ship.design and not self.boarded:
+            # La nave elegida espera en la plataforma de la estación (la anterior queda en el hangar).
+            if station is not None:
+                self.ship = self.world.add_ship(design, station.planet, station.pad_angle)
+            else:
+                sh = self.ship
+                self.ship = self.world.add_ship(design, sh.planet, sh.angle) if sh.landed else self.ship
         self.save_profile()
 
     def toggle_map(self) -> None:
@@ -305,6 +432,8 @@ class Game:
     # Lanzamiento de rocas
     # ------------------------------------------------------------------
     def start_charge(self, mouse: bool) -> None:
+        if self.boarded:
+            return
         self.charging = True
         self.charge = 0.0
         self.aim_mouse = mouse
@@ -370,6 +499,11 @@ class Game:
         if self.death_timer > 0.0:
             inp = InputState()        # sin control durante la secuencia de muerte
         w.update(dt)
+        self._update_ship(dt)
+        if self.boarded:
+            self.heat = star_heat(w, self.player.pos)
+            self._handle_world_events()
+            return
         self.player.update(dt, inp, w)
         p = self.player
         for g in w.geysers:
@@ -630,14 +764,23 @@ class Game:
             planet = g.dominant
             state = "water" if p.in_water else g.state
         rocks = w.rocks
+        speed = p.speed()
+        gmag = g.magnitude
+        if self.boarded and self.ship.flying:
+            planet = None
+            state = "space"
+            sh = self.ship
+            frame = sh.planet.surface_velocity(sh.pos) if sh.planet is not None else Vector2()
+            speed = (sh.vel - frame).length()
+            gmag = 0.0
         return {
             "planet": planet.name if planet else "ESPACIO",
             "subtitle": planet.biome.subtitle if planet else "",
             "region": self.region if planet is not None and planet.large is not None and p.grounded else "",
             "state": state,
-            "gravity": g.magnitude,
-            "gravity_screen": self.camera.world_vec_to_screen(g.vector),
-            "speed": p.speed(),
+            "gravity": gmag,
+            "gravity_screen": self.camera.world_vec_to_screen(g.vector) if gmag > 0 else Vector2(),
+            "speed": speed,
             "fps": self.fps,
             "shards": w.shards_collected,
             "shards_total": w.shards_total,
@@ -664,6 +807,19 @@ class Game:
             "battery": p.battery.fraction,
             "battery_charging": p.battery.charging,
             "prompt": self.interaction_prompt(),
+            "ship": self.ship_info(),
+        }
+
+    def ship_info(self) -> dict:
+        sh = self.ship
+        names = {"landed": "POSADA", "takeoff": "DESPEGUE", "cruise": "CRUCERO", "landing": "ATERRIZAJE"}
+        return {
+            "name": sh.design.name,
+            "state": names.get(sh.state, sh.state),
+            "fuel": sh.fuel / sh.design.fuel,
+            "where": (sh.target.name if sh.target is not None else (sh.planet.name if sh.planet else "")),
+            "boarded": self.boarded,
+            "flying": sh.flying,
         }
 
     def frame(self, real_dt: float) -> None:
@@ -673,6 +829,8 @@ class Game:
         if self.autosave_timer <= 0:
             self.autosave_timer = 30.0
             self.save_profile()
+        if self.ui is not None and self.ui.closed:
+            self.close_ui()
         if self.ui is not None:
             self.ui.update(real_dt)
             alpha = 1.0
@@ -682,8 +840,20 @@ class Game:
                 self.step(self.step_dt, self.build_input())
                 self.accumulator -= self.step_dt
             alpha = self.accumulator / self.step_dt
-            pos, ang = self.player.render_state(alpha)
-            self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
+            if self.boarded:
+                sh = self.ship
+                pos = self.ship_prev.lerp(sh.pos, alpha)
+                up = sh.up
+                ang = math.atan2(up.y, up.x)
+                cruise = sh.state == "cruise"
+                saved = self.camera.base_zoom
+                if cruise:
+                    self.camera.base_zoom = min(saved, S.SHIP_CRUISE_ZOOM)
+                self.camera.update(real_dt, pos, ang, sh.vel * 0.3, sh.flying)
+                self.camera.base_zoom = saved
+            else:
+                pos, ang = self.player.render_state(alpha)
+                self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
             self.update_predictions(real_dt)
             self.hud.update(real_dt)
         else:
@@ -696,7 +866,8 @@ class Game:
             origin, vel = self.throw_state()
             aim = {"origin": origin, "dir": self.aim_direction(), "charge": min(1.0, self.charge / S.THROW_CHARGE_TIME),
                    "prediction": self.prediction}
-        self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path)
+        self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path,
+                           ships=self.world.ships, hide_player=self.boarded)
         info = self.hud_info()
         self.hud.draw_overlays(self.canvas, info, self.world.time)
         self.hud.draw(self.canvas, info)

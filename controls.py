@@ -17,6 +17,7 @@ ACTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "sprint": ("CORRER", ("left shift", "right shift")),
     "interact": ("INTERACTUAR", ("e",)),
     "inventory": ("INVENTARIO", ("i", "tab")),
+    "summon": ("LLAMAR A LA NAVE", ("b",)),
     "throw": ("LANZAR ROCA (TECLADO)", ("f",)),
     "aim_up": ("APUNTAR ARRIBA", ("w", "up")),
     "aim_down": ("APUNTAR ABAJO", ("s", "down")),
