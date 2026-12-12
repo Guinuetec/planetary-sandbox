@@ -10,6 +10,7 @@ import settings as S
 from camera import Camera
 from controls import Bindings
 from economy import MINERALS, Profile
+import savegame
 import storage
 from audio import AudioManager
 from ship_designs import SHIPS
@@ -132,9 +133,13 @@ class Game:
 
         self.apply_options(window=False)
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
+        self.restored = savegame.restore(self, storage.load_json(savegame.FILE))
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
         self.hud.announce("PLANETARY SANDBOX", "EXPLORA EL SISTEMA · SUBE A TU NAVE (E) PARA VIAJAR")
+        if self.restored["ship"] or self.restored["player"]:
+            self.hud.toast(f"PARTIDA RESTAURADA EN {self.player.planet.name if self.player.planet else self.ship.planet.name}",
+                           (180, 200, 255))
 
     # ------------------------------------------------------------------
     # Ajustes
@@ -615,7 +620,9 @@ class Game:
     # Economía
     # ------------------------------------------------------------------
     def save_profile(self) -> bool:
-        return storage.save_json("profile.json", self.profile.to_dict())
+        """Guarda el perfil y el estado de la partida (nave, robot, descubrimientos)."""
+        ok = storage.save_json("profile.json", self.profile.to_dict())
+        return storage.save_json(savegame.FILE, savegame.snapshot(self)) and ok
 
     def on_trade(self, kind: str, amount: int) -> None:
         if kind in ("sell", "buy"):

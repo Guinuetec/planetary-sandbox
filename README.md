@@ -65,11 +65,16 @@ El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
 
 ### Archivos del jugador
 
-El perfil (créditos, minerales, naves) y los ajustes se guardan en JSON en:
+El perfil (créditos, minerales, naves), la partida (`savegame.json`: dónde está tu nave y el robot, hitos descubiertos y mundos visitados) y los ajustes se guardan en JSON en:
 
 - Windows: `%APPDATA%\PlanetarySandbox`
 - macOS: `~/Library/Application Support/PlanetarySandbox`
 - Linux: `$XDG_CONFIG_HOME/planetary-sandbox` (o `~/.config/planetary-sandbox`)
+
+Se guarda cada 30 s, al cerrar menús y al salir. Si sales en pleno vuelo o dentro
+del gigante gaseoso, al volver la nave está en el último sitio donde se posó y el
+robot a su lado. Para empezar una partida nueva conservando créditos y naves,
+borra `savegame.json`; un archivo dañado se ignora y la partida empieza de cero.
 
 Variables de entorno opcionales:
 
@@ -282,6 +287,7 @@ settings.py       Constantes de física, juego y render
 options.py        Ajustes del jugador (guardados en settings.json) y su aplicación
 system_config.py  Cuerpos del sistema (PlanetSpec), estaciones, postes de carga, fragmentos
 storage.py        Archivos del usuario (JSON, escritura atómica)
+savegame.py       Partida guardada: nave, robot, hitos y mundos visitados
 input_state.py    Estado de entrada desacoplado de pygame (permite pruebas)
 controls.py       Acciones y teclas reasignables
 
@@ -342,7 +348,7 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 171 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 189 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
@@ -359,6 +365,5 @@ ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
   - 10–17 ms cerca de los planetas exteriores.
 
   En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
-- **La posición de la nave no se guarda**: al iniciar, la nave activa espera en PUERTO ALBA.
 - Las rocas del cinturón son decorativas (sin colisión) y las rocas lanzadas no chocan entre sí.
 - Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.

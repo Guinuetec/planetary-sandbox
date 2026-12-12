@@ -24,6 +24,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 8 | `3dc6b46` | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
 | 9 | `9710a84` | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
 | 10 | `2de4474` | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
+| 11 | (pendiente de commit) | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -140,9 +141,20 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_fx.py` (9): estilos, partículas y niveles, sombras de día y de noche y su dirección, temblor, ajustes aplicados, temblor al aterrizar fuerte, zoom del descenso, transición de menú y recuadro de rendimiento, sonido de viento.
 - **Capturas**: `docs/screenshots/surface.png` renovada y `docs/screenshots/cryon_snow.png` nueva.
 
+### Etapa 11: persistencia de la partida (hecha)
+
+- **`savegame.py`** (nuevo) guarda `savegame.json` junto a `profile.json`, con la misma frecuencia (cada 30 s, al cerrar menús, al comerciar y al salir):
+  - la nave activa: cuerpo, ángulo, combustible y orientación. Si está en vuelo o en el gigante gaseoso se guarda `Ship.home`, su último aterrizaje;
+  - el robot: el punto donde está si pisa tierra seca (también lunas y asteroides), si no `safe_spot`. Si va a bordo, al cargar baja junto a la nave;
+  - hitos descubiertos y mundos visitados.
+- **Validación**: versión distinta, cuerpo inexistente o sin superficie (Sol, NIMBUS), ángulo no finito, combustible inválido (se limita a 0..depósito), nave que ya no es la activa del perfil, tipos erróneos: cada campo inválido se ignora y se usa el valor de una partida nueva. Los ángulos pasan por `dry_angle_near`.
+- Al cargar se muestra "PARTIDA RESTAURADA EN …".
+- **Pruebas**: `tests/test_savegame.py` (18): reinicio completo con dos mundos distintos, guardado en pleno vuelo, robot en una luna pequeña, 13 casos de datos dañados, combustible y orientación fuera de rango, archivo corrupto. `tests/conftest.py` borra `savegame.json` antes de cada prueba para que las demás empiecen en el punto de inicio.
+- **Comprobado a mano** (sin ventana, carpeta temporal): el guardado automático escribe el archivo a los 30 s y un segundo arranque lo carga sin errores.
+
 ## Estado actual
 
-- Etapas 1–10 terminadas. 171 pruebas pasan (~3 min).
+- Etapas 1–11 terminadas. 189 pruebas pasan (~3,3 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -153,7 +165,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | hecha |
 | 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | hecha |
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | hecha |
-| 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | pendiente |
+| 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | hecha |
 | 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | pendiente |
 | 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | pendiente |
 | 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
@@ -161,9 +173,9 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 171 pruebas.
-2. Etapa 11: persistencia de la partida (ver tabla).
-3. Después, etapas 12–14 en orden.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 189 pruebas.
+2. Etapa 12: cinturón con colisión (ver tabla).
+3. Después, etapas 13 y 14.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
@@ -172,7 +184,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: 10–15 ms por frame (ver Etapa 10). Los 22 ms anteriores se midieron en la aparición antigua y no son comparables.
-- **Posición de la nave no persistente**: al iniciar, la nave activa aparece en la plataforma de PUERTO ALBA (Terra). Etapa 11.
+- **Partida guardada**: no se guardan las rocas lanzadas, la posición de las lunas en su órbita ni los recursos recogidos (reaparecen). Las naves del hangar no tienen posición: esperan en la estación donde se cambia de nave.
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
 - **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
