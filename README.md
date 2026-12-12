@@ -97,11 +97,14 @@ siempre las teclas asignadas en ese momento.
 | **A / D** (o ← / →) | Caminar siguiendo la superficie |
 | **SHIFT** | Correr (gasta batería) |
 | **ESPACIO** | Saltar (mantener = más alto). En el aire, volver a pulsar enciende los **propulsores** (gastan batería). Bajo el agua: brazada |
-| **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga |
+| **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga. Si no hay nada cerca, abre o cierra el **inventario** |
 | **Q (mantener)** | Recoger cable: enrolla la holgura (o tira del cable desenchufado hacia el carrete) |
 | **X (mantener)** | Soltar cable del carrete (dejar holgura antes de alejarte) |
 | **B** | Llamar a la nave: viene sola con piloto automático hasta donde estés |
 | **I** o **TAB** | Inventario |
+| **1 – 5** | Elegir hueco de la barra rápida |
+| **Z** | Usar el objeto elegido de la barra (celda de energía: +50 de batería; robot: abre el árbol de mejoras) |
+| **U** | Árbol de mejoras |
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
 | **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería; soltar F = lanzar |
 | **O** | Vista orbital (órbitas, velocidades, esferas de influencia, trayectoria prevista) |
@@ -149,7 +152,6 @@ aterrizaje en el destino o en la plataforma de su estación.
   - despegar, subir a la nave o alejarse volando lo desenchufa, y desenchufado se recoge solo;
   - conectar tarda un segundo; con el cable básico la batería se llena en unos **10 s**, y cuanto **más cable** hay tendido **más lenta** es la carga;
   - el HUD muestra el estado (conectando, cargando, recogiendo, tensión), la longitud tendida, la reserva del carrete y la holgura.
-- Las mejoras del robot y del cable (batería, eficiencia, carga, longitud, carrete, conductor y fiabilidad) se guardan en el perfil (`upgrades.py`). La tienda para comprarlas llega en la etapa 16.
 - **Batería**:
   - correr y los propulsores la gastan;
   - se recarga sola con luz solar (despacio, nunca te deja tirado);
@@ -158,6 +160,25 @@ aterrizaje en el destino o en la plataforma de su estación.
   - se regenera tras unos segundos sin daño;
   - hacen daño el calor del Sol si te acercas demasiado, la lava (además te expulsa), la presión y los rayos dentro del gigante gaseoso.
   - Al quedarte sin integridad, el robot se reinicia en el último lugar seguro **sin perder nada**.
+
+### Inventario, barra rápida y mejoras
+
+![Inventario](docs/screenshots/inventory.png)
+
+- **Barra rápida** de 5 huecos, siempre visible abajo a la izquierda. **1–5** eligen hueco y **Z** usa el objeto.
+- **Inventario** (E sin nada cerca, I o TAB): la barra rápida y una mochila de 5×3.
+  - Arrastra con el ratón para mover un objeto (soltar sobre otro los intercambia).
+  - Con el teclado: flechas para moverte, ENTER coge y suelta, 1–5 manda el objeto a la barra. Clic derecho o Z lo usa.
+  - Cada tipo de objeto ocupa un hueco con toda su pila y su cantidad.
+  - El orden se guarda en el perfil.
+- El **robot** es un objeto más, con su propio icono. Se puede mover, pero no tirar, vender ni perder.
+- **Celdas de energía**: se compran en la pestaña SUMINISTROS de cualquier estación (¢60, máximo 5). Cada una da +50 de batería.
+- **Árbol de mejoras** (U, el botón del inventario o usar el robot). Rama **ROBOT** (capacidad de batería, eficiencia de movimiento, eficiencia de carga, blindaje de exploración) y rama **CABLE DE CARGA** (longitud máxima, velocidad de recogida, eficiencia del conductor, resistencia).
+  - Cada mejora muestra su nivel, la descripción, el valor actual y el siguiente, y su estado (disponible, sin recursos, bloqueada o máxima).
+  - Cada nivel cuesta créditos y minerales y puede exigir otras mejoras.
+  - Al comprar se aplica en el momento. Los datos están en `upgrades.py`, y añadir una rama nueva no exige tocar la interfaz.
+
+![Árbol de mejoras](docs/screenshots/upgrade_tree.png)
 
 ### Minerales y comercio
 
@@ -320,6 +341,8 @@ player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, pro
 robot.py          Esqueleto y animación procedural, batería y cable corto (Verlet)
 tether.py         Cable de carga tendido por el suelo: carrete, holgura, tensión, carga según longitud
 upgrades.py       Mejoras del robot y del cable: niveles, costes, requisitos, estadísticas
+items.py          Objetos, barra rápida + rejilla (Slots), robot fijo, celdas de energía
+inventory_ui.py   Inventario con arrastrar y soltar, árbol de mejoras, barra rápida del HUD
 ships.py          Naves: despegue, crucero, aterrizaje, descenso atmosférico, rutas
 ship_designs.py   Modelos de nave y sus características
 economy.py        Minerales, inventario, precios, perfil

@@ -324,13 +324,15 @@ class StationUI(Panel):
         self.station = station
 
     def tabs(self) -> tuple:
-        return ("VENDER", "NAVES", "INVENTARIO")
+        return ("VENDER", "NAVES", "INVENTARIO", "SUMINISTROS")
 
     def rows(self) -> list:
         if self.tab == 0:
             return self.profile.inventory.sorted_items()
         if self.tab == 1:
             return list(SHIPS.values())
+        if self.tab == 3:
+            return ["cell"]
         return []
 
     def on_key(self, key: int) -> None:
@@ -376,6 +378,18 @@ class StationUI(Panel):
                 else:
                     self.say(f"CRÉDITOS INSUFICIENTES · FALTAN {credits_text(d.price - p.credits)}", BAD)
                     self.g.on_trade("denied", 0)
+        elif self.tab == 3:
+            import items as IT
+            n, why = IT.buy_cells(self.profile, IT.CELL_MAX if mod_all else 1)
+            if n:
+                self.profile.slots.sync(self.profile)
+                self.say(f"+{n} CELDA{'S' if n > 1 else ''} DE ENERGÍA", GOOD)
+                self.g.on_trade("buy", n * IT.CELL_PRICE)
+            elif why == "full":
+                self.say(f"YA LLEVAS EL MÁXIMO ({IT.CELL_MAX})", DIM)
+            else:
+                self.say(f"CRÉDITOS INSUFICIENTES · CUESTA {credits_text(IT.CELL_PRICE)}", BAD)
+                self.g.on_trade("denied", 0)
 
     def draw(self, c: pygame.Surface, t: float) -> None:
         self.hits = []
@@ -398,9 +412,34 @@ class StationUI(Panel):
                                        ("ESC SALIR", ("close",), True)])
         elif self.tab == 1:
             self.draw_ships(c, rect, y, t)
+        elif self.tab == 3:
+            self.draw_supplies(c, rect, y)
         else:
             draw_inventory_body(self, c, rect, y, self.station)
             self.draw_footer(c, rect, [("ESC SALIR", ("close",), True)])
+
+    def draw_supplies(self, c, rect, y) -> None:
+        import items as IT
+        from inventory_ui import item_icon, wrap
+        f = self.w.font
+        p = self.profile
+        x = rect.left + 10
+        r = pygame.Rect(x - 4, y - 2, rect.width - 20, 44)
+        pygame.draw.rect(c, ROW_SEL, r)
+        pygame.draw.rect(c, FAINT, r, 1)
+        self.hits.append((r, ("row", 0)))
+        c.blit(item_icon(IT.CELL, 36), (x, y + 2))
+        f.draw(c, IT.SPECIAL[IT.CELL].name, (x + 44, y + 4), TEXT, 1, SHADOW)
+        f.draw(c, f"LLEVAS {p.cells}/{IT.CELL_MAX}", (x + 44, y + 16), CYAN, 1, SHADOW)
+        ok = p.credits >= IT.CELL_PRICE and p.cells < IT.CELL_MAX
+        f.draw(c, credits_text(IT.CELL_PRICE), (r.right - 8, y + 4), ACCENT if ok else BAD, 1, SHADOW, "right")
+        ly = y + 52
+        for line in wrap(f, IT.SPECIAL[IT.CELL].desc + ". SE USA DESDE LA BARRA RÁPIDA (1-5 Y USAR) O EL INVENTARIO",
+                         rect.width - 24):
+            f.draw(c, line, (x, ly), DIM, 1, SHADOW)
+            ly += 11
+        self.draw_footer(c, rect, [("ENTER COMPRAR 1", ("do", "one"), ok),
+                                   ("SHIFT+ENTER LLENAR", ("do", "all"), ok), ("ESC SALIR", ("close",), True)])
 
     def draw_ships(self, c, rect, y, t) -> None:
         f = self.w.font
@@ -494,21 +533,6 @@ def draw_inventory_body(panel: Panel, c, rect, y, station=None) -> None:
            (x, gy + 12), CYAN, 1, SHADOW)
     f.draw(c, f"MINERALES RECOGIDOS {p.collected} · VENDIDOS {p.sold} · GANADO {credits_text(p.earned)}",
            (x, gy + 24), DIM, 1, SHADOW)
-
-
-class InventoryUI(Panel):
-    def rows(self) -> list:
-        return self.profile.inventory.sorted_items()
-
-    def draw(self, c: pygame.Surface, t: float) -> None:
-        self.hits = []
-        self.w.veil(c)
-        rect = self.RECT
-        self.w.panel(c, rect, "INVENTARIO", ACCENT)
-        self.draw_header_right(c, rect)
-        self.tab = 2
-        draw_inventory_body(self, c, rect, rect.top + 46)
-        self.draw_footer(c, rect, [("I / ESC CERRAR", ("close",), True)])
 
 
 # ---------------------------------------------------------------------------

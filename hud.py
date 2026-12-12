@@ -33,17 +33,19 @@ STATE_LABEL = {
     "space": ("A BORDO · VUELO", (140, 220, 255)),
 }
 
-CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E INTERACTUAR / SUBIR A LA NAVE · B LLAMAR NAVE",
-            "I INVENTARIO · Q/X CABLE · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
+CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E INTERACTUAR / INVENTARIO · B LLAMAR NAVE · C CÁMARA",
+            "1-5 BARRA · Z USAR · U MEJORAS · Q/X CABLE · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · "
+            "H AYUDA · ESC PAUSA")
 
 
 def controls_lines(b) -> tuple[str, str]:
     """Líneas de ayuda con las teclas asignadas ahora (cambian al reasignar en Ajustes)."""
     k = b.short
     return (f"{k('left')}/{k('right')} CAMINAR · {k('sprint')} CORRER · {k('jump')} SALTAR / PROPULSORES · "
-            f"{k('interact')} INTERACTUAR / SUBIR A LA NAVE · {k('summon')} LLAMAR NAVE",
-            f"{k('inventory')} INVENTARIO · {k('cable_in')}/{k('cable_out')} CABLE · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
-            f"RUEDA ZOOM · {k('camera')} CÁMARA · {k('help')} AYUDA · ESC PAUSA")
+            f"{k('interact')} INTERACTUAR / INVENTARIO · {k('summon')} LLAMAR NAVE · {k('camera')} CÁMARA",
+            f"{k('hotbar1')}-{k('hotbar5')} BARRA · {k('use_item')} USAR · {k('upgrades')} MEJORAS · "
+            f"{k('cable_in')}/{k('cable_out')} CABLE · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
+            f"RUEDA ZOOM · {k('help')} AYUDA · ESC PAUSA")
 
 
 class HUD:
@@ -54,6 +56,7 @@ class HUD:
         self.banner_t = 0.0
         self.toasts: list[list] = []
         self.show_help = True
+        self.hotbar_t = 0.0          # tiempo que se ve el nombre del objeto elegido en la barra
         self.show_fps = True
         self.show_perf = False
         self.bindings = None              # teclas actuales (Game las asigna)
@@ -193,6 +196,11 @@ class HUD:
             k = min(1.0, life / 0.5)
             f.draw(c, text, (W // 2, ty), tuple(int(v * k) for v in color), 1, SHADOW, "center")
             ty -= 11
+
+        # Barra rápida (siempre visible, abajo a la izquierda).
+        if info.get("profile") is not None:
+            from inventory_ui import draw_hotbar
+            draw_hotbar(c, f, info["profile"], 10, H - (32 if self.show_help else 8), self.hotbar_t)
 
         # Controles.
         lines = controls_lines(self.bindings) if self.bindings is not None else CONTROLS

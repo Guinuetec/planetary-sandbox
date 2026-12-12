@@ -29,6 +29,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 13 | `1306fe4` | Vista de mapa hasta el sistema completo, con superposición (ver abajo) |
 | 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
 | 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
+| 16 | (ver abajo) | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -204,7 +205,7 @@ Petición "Three new development phases", fase 1. Las fases 2 y 3 son las etapas
   - **Robot**: batería (100→230), eficiencia de movimiento (gasto ×1→×0,55), eficiencia de carga (×1→×1,8) y exploración (resistencia al calor, la presión, los rayos y la lava, 0→50 %).
   - **Cable**: longitud (5 niveles con nombre: BÁSICO 40 u, EXTENDIDO 140, DE LARGO ALCANCE 450, PLANETARIO 1400, DE ALCANCE EXTREMO 3600), velocidad del carrete (30→500 u/s), conductor (×1→×3) y fiabilidad (aguanta la tensión 1→15 s).
   - Cada nivel cuesta créditos y minerales y puede pedir niveles de otras mejoras. `can_buy`/`buy` usan el `Profile` existente. Los niveles se guardan en `profile.json` (`upgrades`), y al cargar se limpian los valores dañados.
-  - **Aún no hay tienda**: los niveles se compran en la interfaz del árbol de mejoras de la etapa 16. Hasta entonces se juega con el nivel 0 de todo.
+  - Los niveles se compran en el árbol de mejoras (etapa 16).
 - **`tether.py`** (nuevo): el cable largo es un recorrido sobre la superficie del planeta, con la posición expresada como longitud de arco (tablas por planeta, `arc_at`/`angle_at`). Por eso sigue el relieve y puede dar media vuelta al planeta.
   - Tendido automático al caminar. Al volver queda **holgura**, que se dibuja como un cable flojo; **Q** la recoge y **X** suelta más del carrete. Se guarda el sobrante y se ve la reserva.
   - Al llegar a la longitud máxima el robot queda **retenido** (en el aire se anula la velocidad hacia fuera). Si sigues tirando se acumula tensión; pasado el tiempo de fiabilidad la clavija **se suelta del poste**.
@@ -224,9 +225,43 @@ Petición "Three new development phases", fase 1. Las fases 2 y 3 son las etapas
   - `tests/test_robot.py` está adaptado a la nueva API.
 - **Comprobado en el juego** (sin ventana, capturas revisadas): básico y planetario en TERRA, el cable sigue el relieve, la holgura se recoge y al desenchufar se recoge solo.
 
+### Etapa 16: inventario, barra rápida y árbol de mejoras (hecha)
+
+Petición "Three new development phases", fase 2.
+
+- **`items.py`** (nuevo): `Slots` con 20 huecos (0–4 barra rápida, 5–19 rejilla 5×3) y el hueco activo de la barra.
+  - Las **cantidades no se duplican**: salen de `Profile.inventory` (minerales, la economía de siempre) y de `Profile.cells`. `Slots` solo guarda dónde está cada tipo.
+  - Cada tipo ocupa un hueco con toda su pila. No se pueden partir pilas; la capacidad sigue siendo la de la mochila + bodega en unidades.
+  - `sync` quita lo que se acabó y coloca lo nuevo (lo que se usa, en la barra; los minerales, en la rejilla). También **repone el robot** si faltara: siempre hay exactamente uno.
+  - `move` es arrastrar y soltar: mueve, o intercambia si el destino está ocupado. No existe ninguna operación para tirar objetos.
+  - Se guarda en `profile.json` (`slots`, `cells`), y los datos dañados se limpian al cargar.
+- **Objetos**:
+  - **robot** (fijo; usarlo abre el árbol de mejoras en la rama ROBOT);
+  - **celda de energía** (consumible nuevo: +50 de batería; se compra en la pestaña nueva **SUMINISTROS** de las estaciones, ¢60, máximo 5; con la batería llena no se gasta);
+  - **minerales** (usarlos solo explica para qué sirven).
+- **Teclas nuevas** (reasignables en Ajustes): 1–5 barra rápida, Z usar objeto, U árbol de mejoras.
+  - **E es contextual**: si no hay terminal, nave, cable ni poste cerca, abre y cierra el inventario.
+  - I y TAB siguen abriéndolo.
+  - La ayuda de la parte inferior se ha reorganizado para que quepan.
+- **`inventory_ui.py`** (nuevo):
+  - **`InventoryUI`** sustituye al panel anterior (`ui.InventoryUI`, eliminado; la pestaña INVENTARIO de las estaciones no cambia). Arrastrar y soltar con el ratón: el juego pasa ahora a los paneles también `MOUSEBUTTONUP` y `MOUSEMOTION`. Con el teclado: flechas, ENTER coge y suelta, 1–5 manda a la barra, Z o clic derecho usan. Hay una ficha con icono, descripción, cantidad y valor, más el resumen de carga y nave.
+  - **`UpgradeTreeUI`** tiene una pestaña por rama de `upgrades.BRANCHES`. Cada mejora es una fila de nodos por nivel unidos por líneas (comprado, siguiente disponible, bloqueado o pendiente). La ficha muestra la descripción, el valor actual y el siguiente, el coste con lo que tienes y los requisitos. ENTER o clic compran (sonido `upgrade`) y `Game.on_upgrade` aplica y guarda. Desde el inventario, ESC vuelve a él.
+  - **Barra rápida del HUD**: siempre visible abajo a la izquierda, con el hueco activo resaltado y el nombre del objeto al cambiar.
+- **Iconos** procedurales nuevos para el robot y la celda. La fuente añade ✓ ✗ → × ◀ ▶.
+- **Pruebas**: `tests/test_inventory.py` (10).
+  - disposición y `sync`;
+  - 3000 operaciones aleatorias sin perder nunca el robot;
+  - guardado y datos dañados;
+  - teclas 1–5, Z con celdas, E contextual (con poste sigue enchufando);
+  - arrastrar y soltar con eventos de ratón reales (mover, intercambiar, soltar fuera) y el orden guardado en disco;
+  - coger y soltar con teclado y mandar a la barra;
+  - árbol de mejoras: sin recursos, compra con efecto inmediato, requisito bloqueado, volver al inventario;
+  - compra de celdas en la estación.
+- **Comprobado en el juego** (sin ventana, capturas revisadas): `docs/screenshots/inventory.png` y `docs/screenshots/upgrade_tree.png`.
+
 ## Estado actual
 
-- Etapas 1–15 terminadas. 222 pruebas pasan en Linux. Las etapas 16 y 17 están pendientes, en ese orden.
+- Etapas 1–16 terminadas. 232 pruebas pasan en Linux. La etapa 17 está pendiente.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -242,14 +277,14 @@ Petición "Three new development phases", fase 1. Las fases 2 y 3 son las etapas
 | 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | hecha |
 | 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | hecha |
 | 15 | Cable de carga avanzado (fase 1 de "Three new development phases"): 5 longitudes, tendido por el relieve, carrete, carga según la longitud, estado en el HUD | hecha |
-| 16 | Barra rápida de 5 huecos (teclas 1–5), inventario 5×3 con arrastrar y soltar, el robot como objeto fijo, interfaz "Árbol de mejoras" (ramas robot y cable) que usa `upgrades.py` | pendiente |
+| 16 | Barra rápida de 5 huecos (teclas 1–5), inventario 5×3 con arrastrar y soltar, el robot como objeto fijo, interfaz "Árbol de mejoras" (ramas robot y cable) que usa `upgrades.py` | hecha |
 | 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | pendiente |
 | 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 222 pruebas.
-2. Etapa 16 (barra rápida, inventario y árbol de mejoras), luego la 17. La etapa 18 (taladros) solo cuando el usuario lo pida.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 232 pruebas.
+2. Etapa 17 (menú principal, pantalla completa, ranuras de partida). La etapa 18 (taladros) solo cuando el usuario lo pida.
 3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes

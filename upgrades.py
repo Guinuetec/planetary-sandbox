@@ -220,3 +220,8 @@ def buy(profile, key: str) -> str:
         profile.inventory.remove(m, q)
     profile.upgrades[key] = level_of(profile.upgrades, key) + 1
     return "ok"
+
+
+def branch_upgrades(branch: str) -> list[Upgrade]:
+    """Mejoras de una rama, en el orden en que se declaran."""
+    return [u for u in UPGRADES.values() if u.branch == branch]

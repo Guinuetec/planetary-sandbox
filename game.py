@@ -17,7 +17,9 @@ import storage
 from audio import AudioManager
 from ship_designs import SHIPS
 from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
-from ui import InventoryUI, NavigationUI, SettingsUI, StationUI
+import items as IT
+from inventory_ui import InventoryUI, UpgradeTreeUI
+from ui import NavigationUI, SettingsUI, StationUI
 import options as opt
 import time
 from fx import Shake
@@ -221,7 +223,8 @@ class Game:
         if e.type == pygame.QUIT:
             self.running = False
             return
-        if self.ui is not None and e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL):
+        if self.ui is not None and e.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL,
+                                              pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
             self.held.discard(getattr(e, "key", None))
             self.ui.handle_event(e)
             if self.ui.closed:
@@ -254,9 +257,17 @@ class Game:
             elif act == "throw":
                 self.start_charge(mouse=False)
             elif act == "interact":
-                self.interact()
+                # E es contextual: si no hay nada con lo que interactuar, abre el inventario.
+                if self.interact() is None:
+                    self.open_ui(InventoryUI(self))
             elif act == "inventory":
                 self.open_ui(InventoryUI(self))
+            elif act is not None and act.startswith("hotbar"):
+                self.select_hotbar(int(act[-1]) - 1)
+            elif act == "use_item":
+                self.use_item(self.profile.slots.selected_item)
+            elif act == "upgrades":
+                self.open_ui(UpgradeTreeUI(self))
             elif act == "summon":
                 self.summon_ship()
             elif act == "fields":
@@ -346,6 +357,7 @@ class Game:
         return None
 
     def open_ui(self, panel) -> None:
+        self.camera.dragging = False
         self.ui = panel
         self.ui_age = 0.0
         self.sfx("ui_open")
@@ -406,6 +418,44 @@ class Game:
         p.tether.pop_events()                 # desconexión pedida: sin aviso de "se ha soltado"
         for ch in self.world.chargers:
             ch.in_use = False
+
+    # ------------------------------------------------------------------
+    # Barra rápida, objetos y mejoras (etapa 16)
+    # ------------------------------------------------------------------
+    def select_hotbar(self, i: int) -> None:
+        sl = self.profile.slots
+        if sl.select(i):
+            self.sfx("ui_move")
+        self.hud.hotbar_t = 1.6
+
+    def use_item(self, key, from_panel=None) -> str:
+        """Usa un objeto (el activo de la barra o el elegido en el inventario)."""
+        res = IT.use(self, key)
+        msgs = {"cell": (f"+{int(IT.CELL_ENERGY)} DE BATERÍA · QUEDAN {self.profile.cells} CELDAS", (120, 255, 170)),
+                "full": ("LA BATERÍA YA ESTÁ LLENA", (180, 200, 255)),
+                "empty": ("NO TE QUEDAN CELDAS", (255, 120, 120)),
+                "mineral": ("LOS MINERALES SE VENDEN EN LAS ESTACIONES O SE GASTAN EN MEJORAS", (180, 200, 255)),
+                "none": ("HUECO VACÍO", (128, 122, 156))}
+        if res == "upgrades":
+            self.open_ui(UpgradeTreeUI(self, back=from_panel, branch="robot"))
+            return res
+        text, col = msgs[res]
+        if from_panel is not None:
+            from ui import BAD, GOOD
+            from_panel.say(text, GOOD if res == "cell" else (BAD if res == "empty" else col))
+        else:
+            self.hud.toast(text, col)
+        if res == "cell":
+            self.sfx("charge_ready")
+            self.profile.slots.sync(self.profile)
+            self.save_profile()
+        elif res == "empty":
+            self.sfx("error")
+        return res
+
+    def on_upgrade(self, key: str) -> None:
+        self.apply_upgrades()
+        self.save_profile()
 
     def apply_upgrades(self) -> None:
         """Aplica al robot y al cable las mejoras compradas (upgrades.py)."""
@@ -1313,6 +1363,7 @@ class Game:
             "battery": p.battery.fraction,
             "battery_charging": p.battery.charging,
             "cable": self.cable_info(),
+            "profile": self.profile,
             "prompt": self.interaction_prompt(),
             "ship": self.ship_info(),
             "dive": self.dive_status(),
@@ -1342,6 +1393,8 @@ class Game:
             self.save_profile()
         if self.ui is not None and self.ui.closed:
             self.close_ui()
+        self.profile.slots.sync(self.profile)
+        self.hud.hotbar_t = max(0.0, self.hud.hotbar_t - real_dt)
         if self.ui is not None:
             self.ui.update(real_dt)
             self.ui_age += real_dt
