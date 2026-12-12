@@ -232,6 +232,24 @@ _add(Biome(
 ))
 
 _add(Biome(
+    key="belt",
+    subtitle="ASTEROIDE DEL CINTURÓN",
+    core=hexramp("120e0e", "241c1a", "382c26", "4e3e34", "685444", "846c56"),
+    crust=hexramp("16120e", "2a221c", "42362c", "5e4c3c", "7c6650", "9e8468"),
+    detail=hexramp("1a1a22", "30323e", "4a4e60", "686e84", "8c94aa", "b4bcd0"),
+    atmosphere=(170, 150, 130),
+    style="moon",
+    crust_thickness=2.4,
+    roughness=3.6,
+    mountains=3,
+    mountain_height=0.35,
+    mountain_width=0.6,
+    decor=[("rock", 1.8), ("crystal", 0.4)],
+    decor_colors={"rock": hexramp("1e1814", "3e3228", "64503e", "927658"),
+                  "crystal": hexramp("3a3a7a", "5a7ad0", "9ad0ff", "eaf8ff")},
+))
+
+_add(Biome(
     key="frost",
     subtitle="LUNA DE ESCARCHA",
     core=hexramp("10182a", "1e2c48", "2e4468", "466488", "6a8aaa", "94b4cc"),

@@ -11,6 +11,7 @@ from pygame.math import Vector2
 import lighting
 import settings as S
 import system_config as C
+from belt import Belt
 from entities import ChargingPost, Geyser, Launcher, Shard
 from orbital import OrbitalSystem
 from particles import ParticleSystem
@@ -22,8 +23,10 @@ from stations import build_stations
 
 class World:
     def __init__(self, seed: int = 2024, specs=None, progress=None, launchers=None,
-                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None):
+                 moon_geysers=None, shards=None, max_rocks: int = S.MAX_ROCKS, chargers=None, stations=None,
+                 belt=None):
         random.seed(seed)
+        full_system = specs is None
         specs = copy.deepcopy(C.BODIES if specs is None else specs)
         launchers = C.LAUNCHERS if launchers is None else launchers
         moon_geysers = C.MOON_GEYSERS if moon_geysers is None else moon_geysers
@@ -120,6 +123,9 @@ class World:
                     continue
                 self.chargers.append(ChargingPost(p, ang))
         self.ships: list = []
+        # Cinturón de asteroides (solo en el sistema completo, o si se pide).
+        belt_cfg = (C.BELT if full_system else None) if belt is None else belt
+        self.belt = Belt(belt_cfg["inner"], belt_cfg["outer"], belt_cfg.get("seed", 4242)) if belt_cfg else None
         self.time = 0.0
         self.inventory: dict[str, int] = {}     # (compatibilidad) el inventario real está en Profile
         self.discovered: set[str] = set()

@@ -60,6 +60,8 @@ class Renderer:
             for p in world.planets:
                 self.planets.draw_gravity_ring(c, p, cam, t, p is dom)
 
+        if world.belt is not None:
+            self.belt_drawn = world.belt.draw(c, cam, t)
         for p in world.planets:
             if self.planets.draw_planet(c, p, cam, t):
                 self.planets.draw_decorations(c, p, cam, t)

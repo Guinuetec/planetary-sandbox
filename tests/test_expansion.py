@@ -384,13 +384,14 @@ def test_performance_many_rocks_and_bodies():
 # Los cinco planetas principales
 # ---------------------------------------------------------------------------
 def test_five_main_planets_much_larger_than_moons(world):
+    # Los cinco originales siguen ahí; los tres mundos exteriores se prueban en test_outer.py.
     mains = [p for p in world.planets if p.kind == "planet"]
-    assert sorted(p.name for p in mains) == sorted(MAIN)
+    assert sorted(p.name for p in mains) == sorted(MAIN + ("SELENITA", "FERRUM", "UMBRA"))
     biggest_moon = max(world.by_name[m].radius for m in OLD_MOONS)
     for p in mains:
         assert p.radius >= 3 * biggest_moon, p.name
         assert p.large is not None
-    rocky = {p.name: p.radius for p in mains}
+    rocky = {p.name: p.radius for p in mains if p.name in MAIN}
     assert max(rocky, key=rocky.get) == "TITAN"
 
 

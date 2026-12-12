@@ -72,6 +72,9 @@ class LargeBodyVisual:
             self.m_cloud = names.index("cloud")
             if rec.clouds is not None:
                 ramps[self.m_cloud] = _ramp6(rec.clouds)
+            for nm, ramp in rec.ramp_overrides.items():
+                if nm in names:
+                    ramps[names.index(nm)] = ramp
             self.has_sea = bool(self.sea_kind) and bool((self.sea > 0).any())
             self.clouds = rec.clouds is not None
             fmat, foff, half = build_face(lw, planet.radius, self.rmax + 2, self.texel, planet.seed)

@@ -101,7 +101,7 @@ class Game:
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
-        self.hud.announce("PLANETARY SANDBOX", "EXPLORA LOS CINCO MUNDOS · LANZA ROCAS EN ÓRBITA")
+        self.hud.announce("PLANETARY SANDBOX", "EXPLORA EL SISTEMA · SUBE A TU NAVE (E) PARA VIAJAR")
 
     def _loading(self, text: str, i: int, n: int) -> None:
         """Pantalla de carga mientras se generan y pintan los mundos."""

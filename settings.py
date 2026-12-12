@@ -68,7 +68,7 @@ SPACE_COLOR = (7, 6, 15)
 # --- Mundo ampliado -----------------------------------------------------------
 WALK_SPEED_SPRINT = 210.0   # SHIFT: correr para explorar planetas grandes
 RESPAWN_DISTANCE_FAR = 6000.0
-SYSTEM_RADIUS = 34000.0     # más allá, una roca se considera escapada del sistema
+SYSTEM_RADIUS = 40000.0     # más allá, una roca se considera escapada del sistema
 LARGE_BODY_RADIUS = 200.0   # a partir de este radio se usa el render de planeta grande
 LARGE_TEXEL = 2.0           # unidades de mundo por texel de la textura de cara (planetas grandes)
 DISCOVERY_RADIUS = 70.0     # distancia (u) para descubrir un hito
@@ -139,3 +139,7 @@ SHIP_PAD_REFUEL = 30.0      # combustible/s en la plataforma de una estación
 SHIP_SOLAR_REFUEL = 0.5     # combustible/s posada en cualquier sitio con luz (nunca te deja tirado)
 SHIP_BOARD_REACH = 26.0     # distancia para subir a la nave (u)
 SHIP_CRUISE_ZOOM = 0.32     # zoom de cámara durante el crucero
+
+# --- Cinturón de asteroides (decorativo; los asteroides aterrizables son cuerpos) ---
+BELT_ROCKS = 3200           # rocas visibles del cinturón (rendimiento: bájalo en equipos lentos)
+BELT_DUST = 7000            # motas de polvo del cinturón
