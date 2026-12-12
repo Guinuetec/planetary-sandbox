@@ -28,7 +28,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 12 | `9965b74` | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
 | 13 | `1306fe4` | Vista de mapa hasta el sistema completo, con superposición (ver abajo) |
 | 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
-| 15 | (ver abajo) | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
+| 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
