@@ -36,6 +36,15 @@ CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E IN
             "I INVENTARIO · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
+def controls_lines(b) -> tuple[str, str]:
+    """Líneas de ayuda con las teclas asignadas ahora (cambian al reasignar en Ajustes)."""
+    k = b.short
+    return (f"{k('left')}/{k('right')} CAMINAR · {k('sprint')} CORRER · {k('jump')} SALTAR / PROPULSORES · "
+            f"{k('interact')} INTERACTUAR / SUBIR A LA NAVE · {k('summon')} LLAMAR NAVE",
+            f"{k('inventory')} INVENTARIO · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
+            f"RUEDA ZOOM · {k('camera')} CÁMARA · {k('help')} AYUDA · ESC PAUSA")
+
+
 class HUD:
     def __init__(self):
         self.font = PixelFont()
@@ -44,6 +53,8 @@ class HUD:
         self.banner_t = 0.0
         self.toasts: list[list] = []
         self.show_help = True
+        self.show_fps = True
+        self.bindings = None              # teclas actuales (Game las asigna)
         self.help_timer = 0.0
         self._dither = None
         self._edge = None
@@ -108,7 +119,8 @@ class HUD:
         c.set_at((cx, cy), TEXT)
 
         # Superior derecha: FPS y fragmentos.
-        f.draw(c, f"FPS {info['fps']:.0f}", (W - 10, 9), DIM, 1, SHADOW, "right")
+        if self.show_fps:
+            f.draw(c, f"FPS {info['fps']:.0f}", (W - 10, 9), DIM, 1, SHADOW, "right")
         shard_txt = f"{info['shards']}/{info['shards_total']}"
         r = f.draw(c, shard_txt, (W - 10, 21), ACCENT, 1, SHADOW, "right")
         sx = r.left - 8
@@ -177,11 +189,13 @@ class HUD:
             ty -= 11
 
         # Controles.
+        lines = controls_lines(self.bindings) if self.bindings is not None else CONTROLS
         if self.show_help:
-            f.draw(c, CONTROLS[0], (W // 2, H - 24), DIM, 1, SHADOW, "center")
-            f.draw(c, CONTROLS[1], (W // 2, H - 13), DIM, 1, SHADOW, "center")
+            f.draw(c, lines[0], (W // 2, H - 24), DIM, 1, SHADOW, "center")
+            f.draw(c, lines[1], (W // 2, H - 13), DIM, 1, SHADOW, "center")
         else:
-            f.draw(c, "H AYUDA", (W - 10, H - 14), FAINT, 1, SHADOW, "right")
+            hk = self.bindings.short("help") if self.bindings is not None else "H"
+            f.draw(c, f"{hk} AYUDA", (W - 10, H - 14), FAINT, 1, SHADOW, "right")
 
     # ------------------------------------------------------------------
     def draw_health(self, c: pygame.Surface, x: int, y: int, info: dict) -> None:
@@ -315,8 +329,10 @@ class HUD:
         c.blit(self._dither, (0, 0))
         f = self.font
         f.draw(c, "PAUSA", (W // 2, H // 2 - 50), TEXT, 4, SHADOW, "center")
-        lines = [("ESC", "CONTINUAR"), ("R", "VOLVER AL ÚLTIMO LUGAR SEGURO"),
-                 ("C", "CAMBIAR CÁMARA"), ("O", "VISTA ORBITAL"), ("M", "MAPA DEL SISTEMA"), ("Q", "SALIR")]
+        k = self.bindings.short if self.bindings is not None else (lambda a: a[0].upper())
+        lines = [("ESC", "CONTINUAR"), (k("respawn"), "VOLVER AL ÚLTIMO LUGAR SEGURO"),
+                 (k("camera"), "CAMBIAR CÁMARA"), (k("orbits"), "VISTA ORBITAL"), (k("map"), "MAPA DEL SISTEMA"),
+                 ("S", "AJUSTES"), ("Q", "SALIR")]
         y = H // 2 + 2
         for key, text in lines:
             f.draw(c, key, (W // 2 - 8, y), ACCENT, 1, SHADOW, "right")

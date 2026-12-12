@@ -8,7 +8,7 @@
   robot, estación) se dibujan encima.
 * Tormentas (nubes oscuras), rayos, bolsas de HELIO-3 y la estación flotante.
 
-La calidad es configurable (settings.GAS_FX_QUALITY): 0 desactiva el velo,
+La calidad es configurable (GasRenderer.quality, desde Ajustes): 0 desactiva el velo,
 1 solo tinte, 2 tinte + bandas de nubes.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ HELIUM = ((120, 80, 20), (220, 160, 50), (255, 214, 110), (255, 246, 216))
 class GasRenderer:
     def __init__(self):
         self.size = None
+        self.quality = S.GAS_FX_QUALITY   # 0 sin velo · 1 velo · 2 velo + bandas (Ajustes)
         self._masks = {}
         self._bands = None
 
@@ -191,7 +192,7 @@ class GasRenderer:
     # ------------------------------------------------------------------
     def draw_veil(self, c: pygame.Surface, world, cam, t: float) -> float:
         """Velo atmosférico según la capa en la que está la cámara. Devuelve la opacidad (0..1)."""
-        if S.GAS_FX_QUALITY <= 0:
+        if self.quality <= 0:
             return 0.0
         best = None
         for gi in world.interiors.values():
@@ -208,7 +209,7 @@ class GasRenderer:
         size = c.get_size()
         level = max(1, min(15, int(round(fog * 16))))
         c.blit(self._mask(level, ly.color, size), (0, 0))
-        if S.GAS_FX_QUALITY >= 2 and depth > -40:
+        if self.quality >= 2 and depth > -40:
             strip = self._band_strip(size)
             angle = gi.angle_of(cam.pos)
             wind = gi.wind_at(angle, depth)

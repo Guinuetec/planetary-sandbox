@@ -45,6 +45,10 @@ def key_label(code: int) -> str:
     return name.upper()
 
 
+SHORT_NAMES = {"LEFT SHIFT": "SHIFT", "RIGHT SHIFT": "SHIFT", "SPACE": "ESPACIO", "LEFT CTRL": "CTRL",
+               "RIGHT CTRL": "CTRL", "LEFT ALT": "ALT", "RIGHT ALT": "ALT", "RETURN": "ENTER"}
+
+
 class Bindings:
     def __init__(self, data: dict | None = None):
         self.keys: dict[str, list[int]] = {}
@@ -89,8 +93,13 @@ class Bindings:
         rest = [k for k in self.keys.get(action, []) if k != key]
         self.keys[action] = [key] + rest[:1]
 
+    def short(self, action: str) -> str:
+        """Nombre corto de la tecla principal (textos de ayuda del HUD)."""
+        lab = self.label(action, True)
+        return SHORT_NAMES.get(lab, lab)
+
     def label(self, action: str, first: bool = False) -> str:
         ks = self.keys.get(action, [])
         if not ks:
-            return "—"
+            return "SIN TECLA"
         return key_label(ks[0]) if first else " / ".join(key_label(k) for k in ks)

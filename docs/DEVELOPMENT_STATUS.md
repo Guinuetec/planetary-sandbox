@@ -21,6 +21,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 5 | `992d26d` | Cinturón de asteroides (`belt.py`), 3 asteroides aterrizables, 3 planetas exteriores (SELENITA, FERRUM, UMBRA) con lunas, PUESTO SELENE, ríos y lagos |
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
 | 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
+| 8 | (este commit) | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -72,9 +73,31 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Limitación**: se ha probado con el controlador de audio `dummy` de SDL. Se comprueba que los sonidos se crean y reproducen en canales, pero **nadie los ha escuchado**; los niveles de mezcla pueden necesitar ajustes a oído.
 - **Rendimiento**: el audio añade unos 0,4 ms por frame (22,6 frente a 22,2 ms en la superficie de Terra, Linux sin ventana).
 
+### Etapa 8: ajustes (hecha)
+
+- **`options.py`**: `Options` (gráficos, audio, juego) se guarda junto con las teclas en `settings.json` mediante `storage.py`. Los valores dañados o fuera de rango se ignoran o se recortan.
+- **Menú** `ui.SettingsUI`: se abre con **S en el menú de pausa** (ESC). Tiene 4 pestañas:
+  - **GRÁFICOS**: escala de ventana ×1–×4, pantalla completa, límite de FPS (30/60/144/sin límite), contador de FPS, efectos del gigante gaseoso (sin velo / velo / velo + bandas) y densidad del cinturón (baja/media/alta).
+  - **AUDIO**: volumen general, efectos, música y silenciar.
+  - **JUEGO**: cámara rotativa y ayuda en pantalla.
+  - **CONTROLES**: ENTER reasigna la acción elegida (ESC cancela); una fila restaura las teclas predeterminadas.
+- **Cada cambio se aplica al momento** (`Game.apply_options`):
+  - la ventana se recrea;
+  - `GasRenderer.quality` sustituye a la lectura directa de `settings.GAS_FX_QUALITY`;
+  - el cinturón se regenera con menos rocas (es decorativo, así que no se pierde estado);
+  - `AudioManager.set_volumes`, la cámara, `hud.show_help` y `hud.show_fps` se actualizan;
+  - el límite de FPS lo usa el bucle principal.
+- El archivo se guarda al cerrar el menú y al salir.
+- `--scale` en la línea de órdenes manda sobre el valor guardado.
+- Las teclas C y H también actualizan sus ajustes.
+- La barra de ayuda del HUD y el menú de pausa muestran las **teclas asignadas en ese momento** (`hud.controls_lines`, `Bindings.short`).
+- Una acción sin tecla muestra "SIN TECLA".
+- **Pruebas**: `tests/test_options.py` (9) cubre los datos dañados, el guardado y la carga, la aplicación real de cada ajuste, el cambio de tamaño de ventana, que la pantalla completa no rompe nada, el flujo completo del menú desde la pausa (volumen, reasignar, ESC durante la captura, guardado en disco, tecla nueva funcionando), restaurar teclas, el límite de FPS en el bucle y los textos de ayuda tras reasignar.
+- **Limitación**: la pantalla completa (`FULLSCREEN | SCALED`) solo se ha probado con el controlador de vídeo `dummy`, donde se activa sin error. **No se ha comprobado en un monitor real.** Si `set_mode` falla, el juego vuelve a ventana y avisa.
+
 ## Estado actual
 
-- Etapas 1–7 terminadas. 151 pruebas pasan (~2,7 min).
+- Etapas 1–8 terminadas. 160 pruebas pasan (~2,9 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -82,7 +105,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | Etapa | Qué es | Estado |
 |---|---|---|
 | 7 | Audio: `audio.py`, un AudioManager centralizado con efectos sintetizados con NumPy y música generativa por entorno con fundidos. Funciona sin mezclador. Solo audio original o procedural | hecha |
-| 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | pendiente |
+| 8 | Menú de ajustes (gráficos, audio, juego, controles con reasignación `Bindings.rebind`/`dump`), guardado con `storage.py` y aplicado de verdad | hecha |
 | 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | pendiente |
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | pendiente |
 | 11–14 | Sin definir en la documentación anterior. Antes de empezarlas se definirán a partir de lo pendiente (ver "Problemas conocidos") y se anotarán aquí | pendiente |
@@ -90,13 +113,15 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 151 pruebas.
-2. Etapa 8: ajustes (ver tabla). Debe incluir los volúmenes del audio (`AudioManager.set_volumes`) y silenciar.
-3. Etapas 9 y 10 (ver tabla), y después definir las etapas 11–14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 160 pruebas.
+2. Etapa 9: preparación de la versión (ver tabla).
+3. Etapa 10, y después definir las etapas 11–14.
+4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
 
 - **Windows sin probar**.
+- **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: en la superficie de Terra la mediana es de unos 22 ms por frame (Linux sin ventana, sin GPU). Ya era así antes del audio; se revisará en la Etapa 10.
 - **README desactualizado**: describe lanzaderas y cinco mundos. Se reescribe en la Etapa 9.

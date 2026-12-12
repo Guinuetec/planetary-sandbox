@@ -32,6 +32,7 @@ class Belt:
                  dust: int | None = None):
         self.inner = float(inner)
         self.outer = float(outer)
+        self.seed = seed
         rng = np.random.default_rng(seed)
         n = S.BELT_ROCKS if rocks is None else rocks
         m = S.BELT_DUST if dust is None else dust

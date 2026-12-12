@@ -645,3 +645,184 @@ class NavigationUI(Panel):
 def plan_route_for_ui(game, dest):
     from ships import plan_route
     return plan_route(game.world, game.ship.pos, dest, game.ship.planet)
+
+
+# ---------------------------------------------------------------------------
+# Ajustes (Etapa 8): gráficos, audio, juego y controles
+# ---------------------------------------------------------------------------
+YES_NO = ("NO", "SÍ")
+GAS_FX_NAMES = ("SIN VELO", "VELO", "VELO + BANDAS")
+LEVEL_NAMES = ("BAJA", "MEDIA", "ALTA")
+
+# opción -> (etiqueta, tipo, parámetros)
+OPTION_ROWS = {
+    "scale": ("ESCALA DE VENTANA", "int", (1, 4)),
+    "fullscreen": ("PANTALLA COMPLETA", "bool", None),
+    "fps_cap": ("LÍMITE DE FPS", "choice", None),
+    "show_fps": ("CONTADOR DE FPS", "bool", None),
+    "gas_fx": ("EFECTOS DEL GIGANTE GASEOSO", "int", (0, 2)),
+    "belt_density": ("DENSIDAD DEL CINTURÓN", "int", (0, 2)),
+    "master": ("VOLUMEN GENERAL", "vol", None),
+    "sfx": ("EFECTOS", "vol", None),
+    "music": ("MÚSICA", "vol", None),
+    "mute": ("SILENCIAR TODO", "bool", None),
+    "camera_rotate": ("CÁMARA ROTATIVA (GIRA CON EL ROBOT)", "bool", None),
+    "show_help": ("AYUDA EN PANTALLA", "bool", None),
+}
+SETTINGS_TABS = (
+    ("GRÁFICOS", ("scale", "fullscreen", "fps_cap", "show_fps", "gas_fx", "belt_density")),
+    ("AUDIO", ("master", "sfx", "music", "mute")),
+    ("JUEGO", ("camera_rotate", "show_help")),
+    ("CONTROLES", None),
+)
+
+
+class SettingsUI(Panel):
+    """Cada cambio se aplica al momento (Game.apply_options) y se guarda al cerrar."""
+
+    def __init__(self, game):
+        super().__init__(game)
+        self.capture = None          # acción que espera una tecla nueva
+
+    @property
+    def opts(self):
+        return self.g.options
+
+    def tabs(self) -> tuple:
+        return tuple(name for name, _ in SETTINGS_TABS)
+
+    def rows(self) -> list:
+        from controls import ACTIONS
+        keys = SETTINGS_TABS[self.tab][1]
+        if keys is None:
+            return [("action", a) for a in ACTIONS] + [("reset", None)]
+        return [("option", k) for k in keys]
+
+    def value_text(self, key: str) -> str:
+        v = getattr(self.opts, key)
+        kind = OPTION_ROWS[key][1]
+        if kind == "bool":
+            return YES_NO[int(v)]
+        if kind == "vol":
+            return f"{round(v * 100):d} %"
+        if key == "scale":
+            return f"X{v}  ({S.CANVAS_W * v}X{S.CANVAS_H * v})"
+        if key == "fps_cap":
+            return "SIN LÍMITE" if v == 0 else str(v)
+        if key == "gas_fx":
+            return GAS_FX_NAMES[v]
+        if key == "belt_density":
+            return LEVEL_NAMES[v]
+        return str(v)
+
+    def change(self, key: str, delta: int, wrap: bool = False) -> None:
+        from options import FPS_CAPS
+        o = self.opts
+        kind, par = OPTION_ROWS[key][1], OPTION_ROWS[key][2]
+        v = getattr(o, key)
+        if kind == "bool":
+            v = not v
+        elif kind == "vol":
+            v = round(v + 0.1 * delta, 2)
+            v = (0.0 if v > 1.001 else 1.0 if v < -0.001 else v) if wrap else max(0.0, min(1.0, v))
+        elif kind == "choice":
+            i = FPS_CAPS.index(v) if v in FPS_CAPS else 0
+            i = (i + delta) % len(FPS_CAPS) if wrap else max(0, min(len(FPS_CAPS) - 1, i + delta))
+            v = FPS_CAPS[i]
+        else:
+            lo, hi = par
+            v = v + delta
+            v = (lo + (v - lo) % (hi - lo + 1)) if wrap else max(lo, min(hi, v))
+        if v == getattr(o, key):
+            return
+        setattr(o, key, v)
+        msg = self.g.apply_options(window=key in ("scale", "fullscreen"))
+        if msg:
+            self.say(msg, BAD)
+        self.sound("ui_move")
+
+    def activate(self, mod_all: bool = False) -> None:
+        rows = self.rows()
+        kind, key = rows[min(self.sel, len(rows) - 1)]
+        if kind == "option":
+            self.change(key, 1, wrap=True)
+        elif kind == "action":
+            self.capture = key
+            self.sound("ui_open")
+        elif kind == "reset":
+            self.g.bindings.reset()
+            self.say("TECLAS PREDETERMINADAS RESTAURADAS", GOOD)
+
+    def close(self) -> None:
+        self.capture = None
+        self.g.save_options()
+        self.closed = True
+
+    def _handle(self, e) -> None:
+        if e.type == pygame.KEYDOWN and self.capture is not None:
+            if e.key == pygame.K_ESCAPE:
+                self.say("CANCELADO", DIM)
+            else:
+                from controls import ACTIONS
+                self.g.bindings.rebind(self.capture, e.key)
+                self.say(f"{ACTIONS[self.capture][0]}: {self.g.bindings.label(self.capture, True)}", GOOD)
+                self.sound("ui_close")
+            self.capture = None
+            return
+        if e.type == pygame.KEYDOWN:
+            n = len(self.rows())
+            row = self.rows()[min(self.sel, n - 1)]
+            if e.key == pygame.K_ESCAPE:
+                self.close()
+            elif e.key in (pygame.K_UP, pygame.K_w):
+                self.sel = (self.sel - 1) % n
+            elif e.key in (pygame.K_DOWN, pygame.K_s):
+                self.sel = (self.sel + 1) % n
+            elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and row[0] == "option":
+                self.change(row[1], 1 if e.key in (pygame.K_RIGHT, pygame.K_d) else -1)
+            elif e.key == pygame.K_TAB or (pygame.K_1 <= e.key <= pygame.K_4):
+                self.set_tab(self.tab + 1 if e.key == pygame.K_TAB else e.key - pygame.K_1)
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.activate()
+            return
+        super()._handle(e)
+
+    def draw(self, c: pygame.Surface, t: float) -> None:
+        from controls import ACTIONS
+        self.hits = []
+        self.w.veil(c)
+        rect = self.RECT
+        self.w.panel(c, rect, "AJUSTES", CYAN)
+        f = self.w.font
+        y = self.draw_tabs(c, rect)
+        rows = self.rows()
+        self.sel = min(self.sel, len(rows) - 1)
+        visible = (rect.bottom - 30 - y) // 14
+        first = max(0, min(self.sel - visible + 1, len(rows) - visible))
+        x = rect.left + 10
+        for i in range(first, min(len(rows), first + visible)):
+            kind, key = rows[i]
+            r = pygame.Rect(x - 4, y - 2, rect.width - 20, 13)
+            if i == self.sel:
+                pygame.draw.rect(c, ROW_SEL, r)
+                pygame.draw.rect(c, FAINT, r, 1)
+            if kind == "option":
+                f.draw(c, OPTION_ROWS[key][0], (x, y + 1), TEXT, 1, SHADOW)
+                val = self.value_text(key)
+                if i == self.sel and OPTION_ROWS[key][1] != "bool":
+                    val = "< " + val + " >"
+                f.draw(c, val, (rect.right - 16, y + 1), ACCENT, 1, SHADOW, "right")
+                if OPTION_ROWS[key][1] == "vol":
+                    self.w.bar(c, rect.right - 190, y + 2, 60, getattr(self.opts, key), CYAN, 3)
+            elif kind == "action":
+                f.draw(c, ACTIONS[key][0], (x, y + 1), TEXT, 1, SHADOW)
+                txt = "PULSA UNA TECLA... (ESC CANCELA)" if self.capture == key else self.g.bindings.label(key)
+                f.draw(c, txt, (rect.right - 16, y + 1), GOOD if self.capture == key else ACCENT, 1, SHADOW, "right")
+            else:
+                f.draw(c, "RESTAURAR TECLAS PREDETERMINADAS", (x, y + 1), CYAN, 1, SHADOW)
+            self.hits.append((r, ("row", i)))
+            y += 14
+        hint = ("▲▼ ELEGIR · < > CAMBIAR" if SETTINGS_TABS[self.tab][1] is not None
+                else "▲▼ ELEGIR · ENTER REASIGNAR TECLA")
+        self.draw_footer(c, rect, [("ESC GUARDAR Y CERRAR", ("close",), True), ("TAB / 1-4 PESTAÑA", None, False),
+                                   (hint, None, False)])

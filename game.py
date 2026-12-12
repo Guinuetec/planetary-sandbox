@@ -14,7 +14,9 @@ import storage
 from audio import AudioManager
 from ship_designs import SHIPS
 from gasgiant import damage_rate, layer_at, pressure_at, temperature_at
-from ui import InventoryUI, NavigationUI, StationUI
+from ui import InventoryUI, NavigationUI, SettingsUI, StationUI
+import options as opt
+from belt import Belt
 from health import environment_damage, star_heat
 from hud import HUD
 from input_state import InputState
@@ -54,18 +56,24 @@ ROCK_SOUNDS = {
 
 
 class Game:
-    def __init__(self, scale: int = S.SCALE, world: World | None = None):
+    def __init__(self, scale: int | None = None, world: World | None = None):
         pygame.init()
         pygame.display.set_caption(S.TITLE)
-        self.scale = scale
-        self.window = pygame.display.set_mode((S.CANVAS_W * scale, S.CANVAS_H * scale))
+        self.options, saved_keys = opt.load()
+        if scale is not None:                 # --scale en la línea de órdenes manda sobre el archivo
+            self.options.scale = max(1, int(scale))
+        self.scale = self.options.scale
+        self.window = None
+        self._window_mode = None
+        self._make_window()
         self.canvas = pygame.Surface((S.CANVAS_W, S.CANVAS_H))
         self.clock = pygame.time.Clock()
         self.hud = HUD()
         self.audio = AudioManager(enabled=S.AUDIO_ENABLED)
         self._step_phase = 0.0
         self._damage_sound = 0.0
-        self.bindings = Bindings()
+        self.bindings = Bindings(saved_keys)
+        self.hud.bindings = self.bindings
         self.profile = Profile.from_dict(storage.load_json("profile.json"), SHIPS)
         self.profile.update_capacity(SHIPS[self.profile.active_ship].cargo)
         self.ui = None                    # panel modal abierto (estación, inventario, ajustes)
@@ -113,10 +121,55 @@ class Game:
         self.boarded = False
         self.ship_prev = Vector2(self.ship.pos)
 
+        self.apply_options(window=False)
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
         self.hud.announce("PLANETARY SANDBOX", "EXPLORA EL SISTEMA · SUBE A TU NAVE (E) PARA VIAJAR")
+
+    # ------------------------------------------------------------------
+    # Ajustes
+    # ------------------------------------------------------------------
+    def _make_window(self) -> str:
+        """(Re)crea la ventana según escala y pantalla completa. Devuelve un aviso si falla."""
+        o = self.options
+        mode = (o.scale, o.fullscreen)
+        if mode == self._window_mode and self.window is not None:
+            return ""
+        size = (S.CANVAS_W * o.scale, S.CANVAS_H * o.scale)
+        warn = ""
+        try:
+            flags = (pygame.FULLSCREEN | pygame.SCALED) if o.fullscreen else 0
+            self.window = pygame.display.set_mode(size, flags)
+        except pygame.error:
+            o.fullscreen = False
+            warn = "PANTALLA COMPLETA NO DISPONIBLE"
+            self.window = pygame.display.set_mode(size)
+        self.scale = o.scale
+        self._window_mode = (o.scale, o.fullscreen)
+        return warn
+
+    def apply_options(self, window: bool = True) -> str:
+        """Aplica self.options al juego en marcha. Devuelve un aviso (vacío si todo fue bien)."""
+        o = self.options
+        o.clamp()
+        warn = self._make_window() if window else ""
+        self.renderer.gas.quality = o.gas_fx
+        b = self.world.belt
+        rocks, dust = opt.BELT_LEVELS[o.belt_density]
+        if b is not None and (b.count != rocks or len(b.dust_r) != dust):
+            self.world.belt = Belt(b.inner, b.outer, b.seed, rocks=rocks, dust=dust)
+        self.audio.set_volumes(0.0 if o.mute else o.master, o.sfx, o.music)
+        self.camera.rotate_with_player = o.camera_rotate
+        self.hud.show_help = o.show_help
+        self.hud.show_fps = o.show_fps
+        return warn
+
+    def save_options(self) -> bool:
+        return opt.save(self.options, self.bindings)
+
+    def open_settings(self) -> None:
+        self.open_ui(SettingsUI(self))
 
     def _loading(self, text: str, i: int, n: int) -> None:
         """Pantalla de carga mientras se generan y pintan los mundos."""
@@ -156,11 +209,14 @@ class Game:
                 self.charging = False
             elif self.paused and e.key == pygame.K_q:
                 self.running = False
+            elif self.paused and e.key == pygame.K_s:
+                self.open_settings()
             elif act == "respawn":
                 self.respawn()
                 self.paused = False
             elif act == "camera":
                 self.camera.rotate_with_player = not self.camera.rotate_with_player
+                self.options.camera_rotate = self.camera.rotate_with_player
                 self.hud.toast("CÁMARA " + ("ROTATIVA" if self.camera.rotate_with_player else "FIJA (NORTE ARRIBA)"),
                                (180, 200, 255))
             elif self.paused:
@@ -188,6 +244,7 @@ class Game:
                     self.toggle_map()
             elif act == "help":
                 self.hud.show_help = not self.hud.show_help
+                self.options.show_help = self.hud.show_help
             elif act == "zoom_in":
                 self.camera.zoom_by(1)
             elif act == "zoom_out":
@@ -1146,9 +1203,10 @@ class Game:
         while self.running:
             for e in pygame.event.get():
                 self.handle_event(e)
-            dt = self.clock.tick(S.FPS_CAP) / 1000.0
+            dt = self.clock.tick(self.options.fps_cap) / 1000.0
             self.fps = self.clock.get_fps()
             self.frame(dt)
         self.save_profile()
+        self.save_options()
         self.audio.stop_all()
         pygame.quit()

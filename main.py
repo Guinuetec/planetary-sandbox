@@ -17,11 +17,12 @@ import settings as S  # noqa: E402
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=S.TITLE)
-    parser.add_argument("--scale", type=int, default=S.SCALE, help="factor de escalado entero de la ventana")
+    parser.add_argument("--scale", type=int, default=None,
+                        help="factor de escalado entero de la ventana (por defecto, el de Ajustes)")
     args = parser.parse_args()
 
     from game import Game
-    Game(scale=max(1, args.scale)).run()
+    Game(scale=None if args.scale is None else max(1, args.scale)).run()
 
 
 if __name__ == "__main__":
