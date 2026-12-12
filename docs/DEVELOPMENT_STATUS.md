@@ -30,6 +30,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
 | 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 | 16 | `5a0a3d7` | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
+| 17 | (ver abajo) | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -259,9 +260,59 @@ Petición "Three new development phases", fase 2.
   - compra de celdas en la estación.
 - **Comprobado en el juego** (sin ventana, capturas revisadas): `docs/screenshots/inventory.png` y `docs/screenshots/upgrade_tree.png`.
 
+### Etapa 17: menú principal, pantalla completa y ranuras de partida (hecha)
+
+Petición "Three new development phases", fase 3.
+
+- **`menu.py`** (nuevo): menú principal (NUEVA PARTIDA, CONTINUAR, CARGAR, AJUSTES, SALIR) sobre un fondo animado: estrellas en tres capas con parpadeo, nebulosa, un planeta que gira (textura procedural proyectada en esfera con tramado de Bayer), una luna que pasa por delante y por detrás y una nave que cruza.
+  - Se maneja con teclado y ratón. Tiene fundidos de entrada y salida, y los sonidos y la música son los del juego (entorno "space").
+  - AJUSTES abre el mismo `SettingsUI` del juego: el menú le ofrece `options`, `bindings`, `audio`, `apply_options` y `save_options`.
+- **NUEVA PARTIDA**:
+  - pide un nombre y usa la **primera ranura libre**; una ranura dañada no cuenta como libre;
+  - con todo lleno, abre la lista y sobrescribir pide confirmación (NO elegido por defecto);
+  - el menú nunca borra al empezar: la ranura se escribe cuando la partida nueva arranca.
+- **CARGAR**: ENTER carga, N nueva aquí, SUPR o X borra con confirmación. Las ranuras dañadas o de una versión más nueva se ven pero no se cargan.
+- **`saveslots.py`** (nuevo): 6 ranuras `saves/slot_N.json` con `version`, `meta` (nombre, creada, guardada, planeta, tiempo jugado, semilla, créditos), `profile` y `game`.
+  - Lectura con estados `empty`, `ok`, `corrupt` y `newer`.
+  - Cadena de `MIGRATIONS` para versiones antiguas (vacía por ahora; probada con una migración simulada).
+  - La partida anterior (`profile.json` + `savegame.json`) se copia una vez a una ranura; esos archivos no se borran.
+  - `storage.save_json` crea ahora subcarpetas.
+- **`savegame.py`** guarda además, campo a campo y con validación:
+  - batería e integridad;
+  - el **cable enchufado** (poste, ángulo con vueltas y longitud tendida);
+  - los yacimientos agotados con su tiempo de regeneración y los fragmentos recogidos;
+  - `Game.station_log` (visitas y ventas por estación, visible en la terminal);
+  - el tiempo del mundo.
+  - El tiempo jugado y la semilla van en `meta`. `World(seed=2024)` es la única semilla que existe hoy; se guarda para cuando se pueda elegir.
+- **`Game(slot=, new_name=, audio=, menu=)`**: con ranura lee y escribe ahí. Sin ranura sigue usando `profile.json` y `savegame.json` (lo usan las pruebas antiguas).
+  - Cuenta el tiempo jugado (no en pausa).
+  - En pausa, M guarda y vuelve al menú si se lanzó desde él, y Q guarda y sale.
+- **`main.py`**: menú → partida → (M) menú… El audio se comparte entre el menú y la partida.
+  - `--slot N` y `--frames N` juegan sin menú, en la ranura pedida, la más reciente o la primera libre (nunca pisan otra).
+  - La CI comprueba ahora `saves/slot_1.json` (que se pueda cargar) y `settings.json`.
+- **`display.py`** (nuevo): crear la ventana (ventana o `FULLSCREEN|SCALED`; si falla, vuelve a ventana y avisa) y nombres de resolución (×1–×4 = 640×360 … 2560×1440).
+  - **F11** alterna pantalla completa en el juego y en el menú, y se guarda.
+  - La opción de Ajustes se llama ahora "RESOLUCIÓN (ESCALA DE VENTANA)".
+  - Los paneles y el menú convierten el ratón dividiendo por la escala; en pantalla completa SDL (`SCALED`) ya entrega coordenadas lógicas.
+- **Pruebas**: `tests/test_slots.py` (10):
+  - ranuras: listar, la más reciente, la primera libre, borrar, límites;
+  - dañadas, más nuevas, meta saneada y migraciones;
+  - importación única de la partida anterior;
+  - **ida y vuelta completa** de una partida por una ranura (créditos, minerales, celdas, mejoras, barra rápida, naves, batería, integridad, posición, cable enchufado con su longitud, combustible y lugar de la nave, yacimientos, fragmentos, mundos visitados, estaciones, tiempo del mundo y tiempo jugado);
+  - menú: la partida nueva no pisa, todo lleno pide confirmar (NO/SÍ), continuar, cargar, la dañada no carga pero se borra, cancelar un borrado, clics a escala 2;
+  - ajustes y F11 se guardan;
+  - F11 y resoluciones ×1–×3 en el juego;
+  - M solo vuelve al menú si se lanzó desde él;
+  - el robot sigue en su hueco tras guardar en una ranura.
+  - `test_game` comprueba que `--frames` escribe la ranura 1 y que una segunda ejecución continúa la misma partida.
+- **Comprobado** sin ventana:
+  - un guion con eventos reales sobre `main.main()`: menú → nueva partida → pausa → M → menú → CONTINUAR → pausa → Q, que acaba con una sola ranura;
+  - capturas `docs/screenshots/main_menu.png` y `save_slots.png`;
+  - el fondo del menú tarda unos 6–8 ms por frame.
+
 ## Estado actual
 
-- Etapas 1–16 terminadas. 232 pruebas pasan en Linux. La etapa 17 está pendiente.
+- Etapas 1–17 terminadas. 242 pruebas pasan en Linux. La etapa 18 (taladros) solo cuando el usuario lo pida.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -278,23 +329,24 @@ Petición "Three new development phases", fase 2.
 | 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | hecha |
 | 15 | Cable de carga avanzado (fase 1 de "Three new development phases"): 5 longitudes, tendido por el relieve, carrete, carga según la longitud, estado en el HUD | hecha |
 | 16 | Barra rápida de 5 huecos (teclas 1–5), inventario 5×3 con arrastrar y soltar, el robot como objeto fijo, interfaz "Árbol de mejoras" (ramas robot y cable) que usa `upgrades.py` | hecha |
-| 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | pendiente |
+| 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | hecha |
 | 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 232 pruebas.
-2. Etapa 17 (menú principal, pantalla completa, ranuras de partida). La etapa 18 (taladros) solo cuando el usuario lo pida.
-3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 242 pruebas.
+2. Etapas 15–17 terminadas. Conviene que el usuario revise el PR #4 (sin fusionar). La etapa 18 (taladros y naves de carga) solo cuando lo pida.
+3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py` (menú) o `... python main.py --slot 1` (sin menú).
 
 ## Problemas conocidos y tareas pendientes
 
 - **Windows y macOS**: pruebas y arranque en verde en la CI (sin ventana). Nadie ha jugado con ventana real en esos sistemas.
-- **Pantalla completa sin probar en un monitor real**.
+- **Pantalla completa sin probar en un monitor real**: con el controlador `dummy` F11 no falla y la preferencia se guarda; el ajuste al monitor con bandas depende de SDL (`SCALED`) y nadie lo ha visto.
+- **Menú principal**: probado con eventos reales sin ventana; nadie lo ha usado con ratón y teclado reales. Cada vuelta al menú vuelve a generar el mundo al entrar en una partida (unos segundos).
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: 10–15 ms por frame (ver Etapa 10). Los 22 ms anteriores se midieron en la aparición antigua y no son comparables.
-- **Cable**: el cable tendido no se guarda en la partida (al cargar aparece recogido; la etapa 17 guarda el estado del cable). Bajo el agua el cable va por el fondo, porque sigue el perfil del terreno.
-- **Partida guardada**: no se guardan las rocas lanzadas, la posición de las lunas en su órbita ni los recursos recogidos (reaparecen). Las naves del hangar no tienen posición: esperan en la estación donde se cambia de nave.
+- **Cable**: se guarda si estaba enchufado; un cable desenchufado que se estaba recogiendo aparece recogido al cargar. Bajo el agua el cable va por el fondo, porque sigue el perfil del terreno.
+- **Partida guardada**: no se guardan las rocas lanzadas, la posición de las lunas en su órbita, las rocas rotas del cinturón (se recomponen en 90 s) ni las reservas de HELIO-3 dentro de NIMBUS. La demanda de las estaciones es fija, así que no hay nada que guardar de ella. Las naves del hangar no tienen posición: esperan en la estación donde se cambia de nave.
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
 - **Cinturón**: solo chocan las 160 rocas grandes; la grava y el polvo son decorativos. Las rocas lanzadas no chocan entre sí.

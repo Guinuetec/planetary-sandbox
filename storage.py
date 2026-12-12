@@ -44,9 +44,9 @@ def load_json(name: str) -> dict:
 
 def save_json(name: str, data: dict) -> bool:
     try:
-        d = config_dir()
+        d = os.path.dirname(path(name))
         os.makedirs(d, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=name, suffix=".tmp", dir=d)
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(name), suffix=".tmp", dir=d)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
         os.replace(tmp, path(name))

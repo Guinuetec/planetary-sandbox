@@ -398,8 +398,9 @@ class StationUI(Panel):
         self.w.panel(c, rect, self.station.name, CYAN)
         f = self.w.font
         kind = "ESTACIÓN FLOTANTE" if getattr(self.station, "floating", False) else "ESTACIÓN COMERCIAL"
-        f.draw(c, f"{kind} · {self.station.planet.name}", (rect.left + 10 + f.measure(self.station.name, 2) + 10,
-                                                                     rect.top + 13), DIM, 1, SHADOW)
+        log = getattr(self.g, "station_log", {}).get(self.station.name, {})
+        f.draw(c, f"{kind} · {self.station.planet.name} · VISITAS {log.get('visits', 0)}",
+               (rect.left + 10 + f.measure(self.station.name, 2) + 10, rect.top + 13), DIM, 1, SHADOW)
         self.draw_header_right(c, rect)
         y = self.draw_tabs(c, rect)
         if self.tab == 0:
@@ -680,7 +681,7 @@ LEVEL_NAMES = ("BAJA", "MEDIA", "ALTA")
 
 # opción -> (etiqueta, tipo, parámetros)
 OPTION_ROWS = {
-    "scale": ("ESCALA DE VENTANA", "int", (1, 4)),
+    "scale": ("RESOLUCIÓN (ESCALA DE VENTANA)", "int", (1, 4)),
     "fullscreen": ("PANTALLA COMPLETA", "bool", None),
     "fps_cap": ("LÍMITE DE FPS", "choice", None),
     "show_fps": ("CONTADOR DE FPS", "bool", None),

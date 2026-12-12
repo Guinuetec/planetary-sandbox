@@ -94,7 +94,7 @@ def test_player_always_visible(game):
 
 
 def test_main_runs_a_fixed_number_of_frames_and_saves(tmp_path):
-    """Etapa 14: `main.py --frames N` arranca, sale sola por el camino normal y guarda (lo usa la CI)."""
+    """Etapa 14/17: `main.py --frames N` arranca sin menú, sale sola y guarda en una ranura (lo usa la CI)."""
     import os
     import subprocess
     import sys
@@ -104,5 +104,10 @@ def test_main_runs_a_fixed_number_of_frames_and_saves(tmp_path):
     res = subprocess.run([sys.executable, os.path.join(root, "main.py"), "--frames", "60", "--scale", "1"],
                          env=env, capture_output=True, timeout=300)
     assert res.returncode == 0, res.stderr.decode(errors="replace")[-2000:]
-    for name in ("profile.json", "savegame.json", "settings.json"):
+    for name in ("saves/slot_1.json", "settings.json"):
         assert (tmp_path / name).is_file()
+    # Una segunda ejecución continúa la misma partida: no crea otra ranura.
+    res = subprocess.run([sys.executable, os.path.join(root, "main.py"), "--frames", "30", "--scale", "1"],
+                         env=env, capture_output=True, timeout=300)
+    assert res.returncode == 0, res.stderr.decode(errors="replace")[-2000:]
+    assert not (tmp_path / "saves" / "slot_2.json").exists()

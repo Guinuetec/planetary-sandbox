@@ -394,7 +394,7 @@ class HUD:
             f.draw(c, "REINICIANDO UNIDAD...", (W // 2, H // 2 + 30), HEALTH_LOW, 1, SHADOW, "center")
 
     # ------------------------------------------------------------------
-    def draw_pause(self, c: pygame.Surface) -> None:
+    def draw_pause(self, c: pygame.Surface, menu: bool = False) -> None:
         W, H = c.get_size()
         if self._dither is None or self._dither.get_size() != (W, H):
             self._dither = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -406,9 +406,11 @@ class HUD:
         f.draw(c, "PAUSA", (W // 2, H // 2 - 50), TEXT, 4, SHADOW, "center")
         k = self.bindings.short if self.bindings is not None else (lambda a: a[0].upper())
         lines = [("ESC", "CONTINUAR"), (k("respawn"), "VOLVER AL ÚLTIMO LUGAR SEGURO"),
-                 (k("camera"), "CAMBIAR CÁMARA"), (k("orbits"), "VISTA ORBITAL"), (k("map"), "MAPA DEL SISTEMA"),
-                 ("S", "AJUSTES"), ("Q", "SALIR")]
-        y = H // 2 + 2
+                 (k("camera"), "CAMBIAR CÁMARA"), ("F11", "PANTALLA COMPLETA / VENTANA"), ("S", "AJUSTES")]
+        if menu:
+            lines.append(("M", "GUARDAR Y VOLVER AL MENÚ PRINCIPAL"))
+        lines.append(("Q", "GUARDAR Y SALIR" if menu else "SALIR"))
+        y = H // 2 + 2 - (6 if menu else 0)
         for key, text in lines:
             f.draw(c, key, (W // 2 - 8, y), ACCENT, 1, SHADOW, "right")
             f.draw(c, text, (W // 2 + 8, y), TEXT, 1, SHADOW)
