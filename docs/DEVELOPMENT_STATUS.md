@@ -21,7 +21,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 5 | `992d26d` | Cinturón de asteroides (`belt.py`), 3 asteroides aterrizables, 3 planetas exteriores (SELENITA, FERRUM, UMBRA) con lunas, PUESTO SELENE, ríos y lagos |
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
 | 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
-| 8 | (este commit) | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
+| 8 | `3dc6b46` | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
