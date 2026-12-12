@@ -163,24 +163,31 @@ def test_cable_trails_behind_motion_and_rests_on_ground(world):
 
 
 def test_cable_connects_to_charger_and_unplugs_when_stretched(world):
+    """Etapa 15: conexión de 1 s, carga después; al llegar al máximo retiene y luego se suelta."""
     ch = world.chargers[0]
     p = Player()
     p.spawn_on(ch.planet, ch.angle + 4 / ch.planet.radius)
-    p.cable.connect(ch)
+    p.tether.connect(ch, p)
     p.battery.charge = 10
     p.health.hp = 50
-    step(world, p, InputState(), 120)
-    assert (p.cable.points[-1] - ch.socket_pos()).length() < 1e-6
-    assert p.battery.charge > 10 + S.CABLE_RECHARGE * 0.5 and p.health.hp > 50
+    step(world, p, InputState(), int(S.CABLE_CONNECT_TIME / DT) - 6)
+    assert p.tether.phase == "connecting" and p.battery.charge < 10 + S.SOLAR_RECHARGE * 2.5   # solo solar
+    step(world, p, InputState(), int(2.0 / DT))
+    assert p.tether.phase == "charging"
+    assert (p.cable.points[-1] - ch.socket_pos()).length() < 1e-6          # junto al poste: enchufado
+    assert p.battery.charge > 10 + S.CABLE_CHARGE_BASE * 1.5 and p.health.hp > 50
     assert p.battery.charging
-    unplug = False
+    unplug = None
+    worst = 0.0
     for _ in range(int(3 / DT)):
         step(world, p, InputState(right=True, sprint=True))
-        if any(e[0] == "unplug" for e in p.pop_events()):
-            unplug = True
+        worst = max(worst, p.tether.ground_length)
+        ev = [e for e in p.pop_events() if e[0] == "unplug"]
+        if ev:
+            unplug = ev[0]
             break
-    assert unplug and not p.cable.connected
-
+    assert unplug == ("unplug", "tension") and not p.tether.connected
+    assert worst <= p.tether.max_length + 0.5                              # el cable no da más de sí
 
 # ---------------------------------------------------------------------------
 # Batería y propulsores
@@ -256,13 +263,13 @@ def test_interact_key_plugs_and_unplugs(game):
     g.step(DT, InputState())
     assert "CONECTAR" in g.interaction_prompt()
     press(g, pygame.K_e)
-    assert g.player.cable.connected and ch.in_use
+    assert g.player.tether.connected and ch.in_use
     assert "DESCONECTAR" in g.interaction_prompt()
     for _ in range(30):
         g.frame(1 / 60)
     assert g.hud_info()["battery_charging"]
     press(g, pygame.K_e)
-    assert not g.player.cable.connected and not ch.in_use
+    assert not g.player.tether.connected and not ch.in_use
     # Lejos de cualquier poste no pasa nada.
     g.player.spawn_on(ch.planet, ch.angle + math.pi)
     g.step(DT, InputState())

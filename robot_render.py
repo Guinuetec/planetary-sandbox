@@ -189,6 +189,8 @@ def draw_cable(c: pygame.Surface, cable, cam, z: float) -> None:
     # Franja aislante cada pocos segmentos.
     for i in range(2, len(pts) - 1, 3):
         pygame.draw.line(c, CABLE_STRIPE, pts[i], pts[i + 1], max(1, w - 1))
+    if not getattr(cable, "show_plug", True):
+        return
     # Clavija.
     end = cable.points[-1]
     d = cam.world_vec_to_screen(cable.plug_dir)

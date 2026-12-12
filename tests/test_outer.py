@@ -241,3 +241,25 @@ def test_stations_and_spawn_are_on_dry_land(world):
         for a in (st.angle, st.pad_angle):
             assert pl.liquid_at(a)[1] == 0, st.name
     assert world.spawn_planet.liquid_at(world.spawn_angle)[1] == 0
+
+
+def test_every_surface_is_walkable(world):
+    """Etapa 14: ningún tramo supera la pendiente caminable (antes TITAN llegaba a 1,37)."""
+    for p in world.planets:
+        if not p.solid or p.kind == "star":
+            continue
+        h = np.asarray(p._h, dtype=float)
+        dth = math.tau / len(h)
+        s = np.abs(np.roll(h, -1) - np.roll(h, 1)) / (2 * dth) / h
+        assert s.max() <= 0.951, (p.name, float(s.max()))
+
+
+def test_slope_clamp_only_raises_and_is_exact():
+    from worldgen import _clamp_slope, _slope_max
+    th = np.linspace(0, math.tau, 2000, endpoint=False)
+    h = 1000 + np.where((th > 2.0) & (th < 2.3), 300.0, 0.0)          # meseta con acantilados verticales
+    assert _slope_max(h) > 10
+    c = _clamp_slope(h)
+    assert _slope_max(c) <= 0.951
+    assert (c >= h - 1e-9).all()                                       # solo sube (talud), nunca excava
+    assert np.array_equal(_clamp_slope(c), c)                          # sin efecto si ya cumple

@@ -158,6 +158,7 @@ class Profile:
     earned: int = 0
     sold: int = 0
     collected: int = 0
+    upgrades: dict = field(default_factory=dict)   # {clave de mejora: nivel} (upgrades.py)
 
     def update_capacity(self, ship_cargo: int) -> None:
         self.inventory.capacity = S.BACKPACK_CAPACITY + int(ship_cargo)
@@ -165,7 +166,7 @@ class Profile:
     def to_dict(self) -> dict:
         return {"credits": self.credits, "inventory": self.inventory.to_dict(), "owned_ships": list(self.owned_ships),
                 "active_ship": self.active_ship, "earned": self.earned, "sold": self.sold,
-                "collected": self.collected}
+                "collected": self.collected, "upgrades": dict(self.upgrades)}
 
     @classmethod
     def from_dict(cls, data: dict, ship_keys) -> "Profile":
@@ -181,6 +182,8 @@ class Profile:
         p.earned = int(data.get("earned", 0))
         p.sold = int(data.get("sold", 0))
         p.collected = int(data.get("collected", 0))
+        from upgrades import clean_levels
+        p.upgrades = clean_levels(data.get("upgrades", {}))
         return p
 
 

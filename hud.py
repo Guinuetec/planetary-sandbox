@@ -20,6 +20,7 @@ SHADOW = (8, 6, 16)
 ACCENT = (255, 196, 80)
 HEALTH_OK = (110, 220, 150)
 ENERGY = (110, 200, 255)
+CABLE_COL = (255, 200, 90)
 HEALTH_MID = (255, 196, 80)
 HEALTH_LOW = (255, 90, 90)
 
@@ -33,7 +34,7 @@ STATE_LABEL = {
 }
 
 CONTROLS = ("A/D CAMINAR · SHIFT CORRER · ESPACIO SALTAR / PROPULSORES · E INTERACTUAR / SUBIR A LA NAVE · B LLAMAR NAVE",
-            "I INVENTARIO · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
+            "I INVENTARIO · Q/X CABLE · CLIC LANZAR ROCA · O ÓRBITAS · M MAPA · RUEDA ZOOM · C CÁMARA · H AYUDA · ESC PAUSA")
 
 
 def controls_lines(b) -> tuple[str, str]:
@@ -41,7 +42,7 @@ def controls_lines(b) -> tuple[str, str]:
     k = b.short
     return (f"{k('left')}/{k('right')} CAMINAR · {k('sprint')} CORRER · {k('jump')} SALTAR / PROPULSORES · "
             f"{k('interact')} INTERACTUAR / SUBIR A LA NAVE · {k('summon')} LLAMAR NAVE",
-            f"{k('inventory')} INVENTARIO · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
+            f"{k('inventory')} INVENTARIO · {k('cable_in')}/{k('cable_out')} CABLE · CLIC LANZAR ROCA · {k('orbits')} ÓRBITAS · {k('map')} MAPA · "
             f"RUEDA ZOOM · {k('camera')} CÁMARA · {k('help')} AYUDA · ESC PAUSA")
 
 
@@ -103,6 +104,8 @@ class HUD:
             self.draw_health(c, x, y2 + 36, info)
         if info.get("ship"):
             self.draw_ship(c, x, y2 + 59, info["ship"])
+        if info.get("cable"):
+            self.draw_cable(c, x, y2 + 82, info["cable"], info["cable"].get("t", 0.0))
 
         # Brújula de gravedad (dirección en pantalla).
         cx, cy = x + 161, y2 + 15
@@ -285,6 +288,45 @@ class HUD:
         verb = "HACIA" if ship["flying"] else "EN"
         text = f"{ship['name']} · {ship['state']} {verb} {where}" if where else f"{ship['name']} · {ship['state']}"
         f.draw(c, text, (x + 7, y + 10), col if ship["boarded"] else DIM, 1, SHADOW)
+
+    def draw_cable(self, c: pygame.Surface, x: int, y: int, cb: dict, t: float = 0.0) -> None:
+        """Cable de carga: longitud tendida, estado de la conexión y de la carga."""
+        f = self.font
+        bx, bw = x + 66, 96
+        phase = cb["phase"]
+        col = CABLE_COL if phase != "retracting" else DIM
+        f.draw(c, "CABLE", (x + 7, y), DIM, 1, SHADOW)
+        pygame.draw.rect(c, col, (x, y + 3, 3, 3))
+        pygame.draw.rect(c, SHADOW, (bx - 1, y + 1, bw + 2, 5))
+        pygame.draw.rect(c, FAINT, (bx - 1, y + 1, bw + 2, 5), 1)
+        k = max(0.0, min(1.0, cb["deployed"] / max(cb["max"], 1.0)))
+        lcol = HEALTH_LOW if cb["at_limit"] and phase != "retracting" else col
+        if int(bw * k) > 0:
+            pygame.draw.rect(c, lcol, (bx, y + 2, int(bw * k), 3))
+        f.draw(c, f"{cb['deployed']:.0f}/{cb['max']:.0f} U", (bx + bw + 6, y), DIM, 1, SHADOW)
+        y += 10
+        if phase == "connecting":
+            p = cb["progress"]
+            dots = "." * (1 + int(t * 4) % 3)
+            text, tcol = f"CONECTANDO {p * 100:.0f}%{dots}", ENERGY
+            pygame.draw.rect(c, ENERGY, (bx, y + 8, int(bw * p), 1))
+        elif phase == "charging":
+            if cb["full"]:
+                text, tcol = f"BATERÍA LLENA · {cb['rate']:.1f}/S", (120, 255, 180)
+            else:
+                eta = cb["eta"]
+                eta_s = f" · LLENA EN {eta:.0f} S" if eta is not None and eta < 3600 else ""
+                text, tcol = f"CARGANDO {cb['rate']:.1f}/S{eta_s}", (120, 255, 180)
+        else:
+            text, tcol = f"RECOGIENDO · {cb['deployed']:.0f} U FUERA", DIM
+        if cb["tension"] > 0.05 and phase != "retracting":
+            text, tcol = f"¡TENSIÓN {cb['tension'] * 100:.0f}%! VUELVE O SE SOLTARÁ", HEALTH_LOW
+        f.draw(c, text, (x + 7, y), tcol, 1, SHADOW)
+        if phase != "retracting":
+            extra = f"RESERVA {cb['stored']:.0f} U"
+            if cb["slack"] > 1:
+                extra += f" · HOLGURA {cb['slack']:.0f} U"
+            f.draw(c, f"{cb['name']} · {extra}", (x + 7, y + 10), FAINT, 1, SHADOW)
 
     def draw_perf(self, c: pygame.Surface, pf: dict) -> None:
         """Información de rendimiento (F3): tiempos medios por frame y carga de efectos."""

@@ -11,6 +11,8 @@ from camera import Camera
 from controls import Bindings
 from economy import MINERALS, Profile
 import savegame
+import system_map
+from system_map import MAP_ZOOM
 import storage
 from audio import AudioManager
 from ship_designs import SHIPS
@@ -29,7 +31,6 @@ from rocks import Predictor
 from world import World
 
 AIM_RATE = 1.8                      # rad/s al ajustar la puntería con W/S
-MAP_ZOOM = 0.075                    # zoom de la vista de mapa (M)
 
 ROCK_EVENT_TEXT = {
     "orbit": ("ROCA EN ÓRBITA DE {}", (140, 220, 255)),
@@ -116,6 +117,7 @@ class Game:
         self.player_path = None
         self.path_timer = 0.0
         self.map_view = False
+        self.map_drawn = None
         self.saved_zoom = S.ZOOM_DEFAULT
         self.last_rock_status = ""
         self.region = ""
@@ -134,6 +136,7 @@ class Game:
 
         self.apply_options(window=False)
         self.player.spawn_on(self.world.spawn_planet, self.world.spawn_angle)
+        self.apply_upgrades()
         self.restored = savegame.restore(self, storage.load_json(savegame.FILE))
         self._handle_player_events()
         self.camera.snap(self.player.pos + self.player.up * S.CAM_LIFT, self.player.up_angle)
@@ -316,6 +319,7 @@ class Game:
             jump_held=b.held("jump", h),
             jump_pressed=self.jump_pressed,
             sprint=b.held("sprint", h),
+            reel=int(b.held("cable_out", h)) - int(b.held("cable_in", h)),
         )
         self.jump_pressed = False
         return inp
@@ -379,28 +383,76 @@ class Game:
         if self.near_ship():
             self.board()
             return "board"
-        if p.cable.connected:
+        if p.tether.connected:
             self._unplug()
-            self.hud.toast("CABLE DESCONECTADO", (180, 200, 255))
+            self.hud.toast("CABLE DESCONECTADO · RECOGIENDO", (180, 200, 255))
             self.sfx("unplug", p.pos)
             return "unplug"
         ch = self.nearest_charger()
         if ch is not None:
-            p.cable.connect(ch)
+            p.tether.connect(ch, p)
             ch.in_use = True
             self.world.particles.burst(ch.socket_pos(), ch.normal(), 8, 40, (120, 255, 200), spread=1.2, life=0.3)
-            self.hud.toast("CABLE CONECTADO · CARGANDO", (120, 255, 180))
+            self.hud.toast(f"{p.tether.stats.name} CONECTADO · ESTABLECIENDO CARGA", (120, 255, 180))
             self.sfx("plug", ch.socket_pos())
             return "plug"
         return None
 
     def _unplug(self) -> None:
         p = self.player
-        if p.cable.socket is not None:
-            p.cable.socket.in_use = False
-        p.cable.disconnect()
+        if p.tether.socket is not None:
+            p.tether.socket.in_use = False
+        p.tether.disconnect("manual")
+        p.tether.pop_events()                 # desconexión pedida: sin aviso de "se ha soltado"
         for ch in self.world.chargers:
             ch.in_use = False
+
+    def apply_upgrades(self) -> None:
+        """Aplica al robot y al cable las mejoras compradas (upgrades.py)."""
+        from upgrades import cable_stats, robot_stats
+        lv = self.profile.upgrades
+        p = self.player
+        p.tether.set_stats(cable_stats(lv))
+        rs = robot_stats(lv)
+        frac = p.battery.fraction
+        p.battery.capacity = rs.battery
+        p.battery.charge = frac * rs.battery
+        p.drain_mult = rs.drain_mult
+        for cause in ("heat", "pressure", "lightning", "lava"):
+            p.health.resistances[cause] = rs.resistance
+
+    def cable_info(self) -> dict | None:
+        """Estado del cable para el HUD (None si está recogido)."""
+        p = self.player
+        t = p.tether
+        if self.boarded or (t.planet is None and not t.connected):
+            return None
+        b = p.battery
+        eta = (b.capacity - b.charge) / t.rate if t.rate > 0 else None
+        return {"phase": t.phase, "name": t.stats.name, "deployed": t.deployed, "max": t.max_length,
+                "stored": t.stored, "slack": t.slack, "rate": t.rate, "eta": eta,
+                "progress": t.connect_progress(), "tension": t.tension, "at_limit": t.at_limit,
+                "full": b.fraction >= 0.999, "t": self.world.time}
+
+    def _cable_feedback(self, dt: float, before) -> None:
+        """Sonidos del cable: carrete, conexión establecida, tensión y batería llena."""
+        p = self.player
+        t = p.tether
+        dep0, phase0, frac0 = before
+        self._reel_click = getattr(self, "_reel_click", 0.0) + abs(t.deployed - dep0)
+        if self._reel_click > 6.0:
+            self._reel_click = 0.0
+            self.sfx("reel", p.pos, 0.35)
+        if phase0 == "connecting" and t.phase == "charging":
+            self.sfx("charge_ready", p.pos)
+            self.hud.toast(f"CARGANDO · {t.rate:.1f} ENERGÍA/S", (120, 255, 180))
+        self._tension_beep = getattr(self, "_tension_beep", 0.0) - dt
+        if t.connected and t.tension > 0.3 and self._tension_beep <= 0.0:
+            self._tension_beep = 0.35
+            self.sfx("tension", p.pos, 0.4 + 0.5 * t.tension)
+        if t.connected and frac0 < 0.999 <= p.battery.fraction:
+            self.sfx("charge_full", p.pos)
+            self.hud.toast("BATERÍA AL 100 %", (120, 255, 180))
 
     def interaction_prompt(self) -> str:
         p = self.player
@@ -421,7 +473,7 @@ class Game:
             return f"{key} TERMINAL DE {st.name}"
         if self.near_ship():
             return f"{key} SUBIR A {self.ship.design.name}"
-        if p.cable.connected:
+        if p.tether.connected:
             return f"{key} DESCONECTAR CABLE"
         if self.nearest_charger() is not None:
             return f"{key} CONECTAR CABLE DE CARGA"
@@ -437,6 +489,7 @@ class Game:
 
     def board(self) -> None:
         self._unplug()
+        self.player.tether.stow()             # el carrete recoge todo al subir
         self.charging = False
         self.boarded = True
         self.ship_prev = Vector2(self.ship.pos)
@@ -663,7 +716,29 @@ class Game:
             self.camera.base_zoom = MAP_ZOOM
         else:
             self.camera.base_zoom = self.saved_zoom
-        self.hud.toast("VISTA DE MAPA" if self.map_view else "VISTA CERCANA", (180, 200, 255))
+            self.camera.pan = Vector2()
+        self.hud.toast("VISTA DE MAPA · ALEJA CON LA RUEDA PARA VER EL SISTEMA" if self.map_view else "VISTA CERCANA",
+                       (180, 200, 255))
+
+    def map_fit_zoom(self) -> float:
+        return system_map.fit_zoom(self.world, S.CANVAS_W, S.CANVAS_H)
+
+    def map_blend(self) -> float:
+        """0: mapa del entorno; 1: sistema entero (según el zoom pedido)."""
+        if not self.map_view:
+            return 0.0
+        # Con el zoom real (no el pedido): el centro se desplaza al ritmo del alejamiento.
+        return system_map.blend(self.camera.zoom, self.map_fit_zoom())
+
+    def _map_target(self, pos, ang, vel):
+        """En la vista de mapa, al alejarse el centro pasa al Sol y la rotación a 0."""
+        if not self.map_view:
+            return pos, ang, vel
+        fit = self.map_fit_zoom()
+        if self.camera.base_zoom < fit * 0.85:
+            self.camera.base_zoom = fit * 0.85
+        f = self.map_blend()
+        return system_map.camera_target(pos, ang, vel, system_map.system_center(self.world), f)
 
     # ------------------------------------------------------------------
     # Lanzamiento de rocas
@@ -751,8 +826,11 @@ class Game:
             if self.ship.diving:
                 self._update_dive(dt)
             return
+        self.player.reel = getattr(inp, "reel", 0)
+        before = (self.player.tether.deployed, self.player.tether.phase, self.player.battery.fraction)
         self.player.update(dt, inp, w)
         p = self.player
+        self._cable_feedback(dt, before)
         self._belt_player(p)
         for g in w.geysers:
             if g.try_trigger(p):
@@ -1075,7 +1153,10 @@ class Game:
                     ch.in_use = False
                 self.sfx("unplug", p.pos)
                 w.particles.burst(p.cable.points[-1], p.up, 6, 50, (255, 230, 140), spread=1.5, life=0.25)
-                self.hud.toast("EL CABLE SE HA SOLTADO", (255, 200, 120))
+                reason = ev[1] if len(ev) > 1 else None
+                text = {"tension": "¡TENSIÓN! LA CLAVIJA SE HA SOLTADO DEL POSTE",
+                        "away": "CABLE ARRANCADO: TE HAS ALEJADO DEMASIADO"}.get(reason, "EL CABLE SE HA SOLTADO")
+                self.hud.toast(text, (255, 200, 120))
             elif kind == "jet":
                 if int(p.time * 60) % 2 == 0:
                     for i in (0, 1):
@@ -1231,6 +1312,7 @@ class Game:
             "dead": self.death_timer > 0.0,
             "battery": p.battery.fraction,
             "battery_charging": p.battery.charging,
+            "cable": self.cable_info(),
             "prompt": self.interaction_prompt(),
             "ship": self.ship_info(),
             "dive": self.dive_status(),
@@ -1283,11 +1365,13 @@ class Game:
                     # Sobre las nubes: alejar la cámara para que se vea la cima de NIMBUS.
                     fit = (S.CANVAS_H * 0.5 - 30) / (70.0 - sh.depth)
                     self.camera.base_zoom = min(saved, max(0.45, fit))
-                self.camera.update(real_dt, pos, ang, sh.vel * 0.3, sh.flying)
+                pos, ang, vel = self._map_target(pos, ang, sh.vel * 0.3)
+                self.camera.update(real_dt, pos, ang, vel, sh.flying)
                 self.camera.base_zoom = saved
             else:
                 pos, ang = self.player.render_state(alpha)
-                self.camera.update(real_dt, pos, ang, self.player.vel, not self.player.grounded)
+                pos, ang, vel = self._map_target(pos, ang, self.player.vel)
+                self.camera.update(real_dt, pos, ang, vel, not self.player.grounded)
             self.update_predictions(real_dt)
             self.hud.update(real_dt)
             self.shake.update(real_dt)
@@ -1357,6 +1441,10 @@ class Game:
                    "prediction": self.prediction}
         self.renderer.draw(self.world, self.player, self.camera, alpha, aim=aim, player_path=self.player_path,
                            ships=self.world.ships, hide_player=self.boarded)
+        if self.map_view:
+            self.map_drawn = system_map.draw_overlay(self.canvas, self.renderer.font, self.world, self.camera,
+                                                     self.world.time, self.ship, self.player, self.boarded,
+                                                     self.map_blend())
         info = self.hud_info()
         self.hud.draw_overlays(self.canvas, info, self.world.time)
         self.hud.draw(self.canvas, info)
@@ -1373,9 +1461,13 @@ class Game:
         pygame.transform.scale(self.canvas, self.window.get_size(), self.window)
         pygame.display.flip()
 
-    def run(self) -> None:
+    def run(self, max_frames: int | None = None) -> None:
         self.clock.tick()
+        frames = 0
         while self.running:
+            if max_frames is not None and frames >= max_frames:
+                break
+            frames += 1
             for e in pygame.event.get():
                 self.handle_event(e)
             dt = self.clock.tick(self.options.fps_cap) / 1000.0

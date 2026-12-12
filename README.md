@@ -55,13 +55,16 @@ Ejecuta el juego:
 python main.py
 ```
 
-En Windows, si `python` no está en el PATH, usa `py main.py`. **El juego no se
-ha probado en Windows** (ver *Problemas conocidos*).
+En Windows, si `python` no está en el PATH, usa `py main.py`. En Windows y macOS
+las pruebas y el arranque pasan en la integración continua, pero **nadie ha jugado
+todavía con una ventana real** en esos sistemas (ver *Problemas conocidos*).
 
 Al arrancar se generan y pintan los mundos (unos segundos, con pantalla de carga).
 El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
 --scale 3` abre la ventana a 1920×1080. La escala también se puede cambiar en
 **Ajustes**, y `--scale` tiene prioridad sobre el valor guardado.
+`python main.py --frames 300` arranca, juega 300 frames y sale guardando
+(comprobación de arranque; la usa la integración continua).
 
 ### Archivos del jugador
 
@@ -95,12 +98,14 @@ siempre las teclas asignadas en ese momento.
 | **SHIFT** | Correr (gasta batería) |
 | **ESPACIO** | Saltar (mantener = más alto). En el aire, volver a pulsar enciende los **propulsores** (gastan batería). Bajo el agua: brazada |
 | **E** | Interactuar: terminal de la estación, subir a la nave, conectar o desconectar el cable de carga |
+| **Q (mantener)** | Recoger cable: enrolla la holgura (o tira del cable desenchufado hacia el carrete) |
+| **X (mantener)** | Soltar cable del carrete (dejar holgura antes de alejarte) |
 | **B** | Llamar a la nave: viene sola con piloto automático hasta donde estés |
 | **I** o **TAB** | Inventario |
 | **Clic izquierdo (mantener)** | Cargar el lanzamiento de una roca apuntando con el ratón; soltar = lanzar |
 | **F (mantener) + W / S** | Lanzar con teclado: W/S suben y bajan la puntería; soltar F = lanzar |
 | **O** | Vista orbital (órbitas, velocidades, esferas de influencia, trayectoria prevista) |
-| **M** | Vista de mapa (zoom lejano). A bordo y posado: abre la navegación |
+| **M** | Vista de mapa. Con la **rueda** se aleja hasta el **sistema entero** (centrado en el Sol, con órbitas, nombres, estaciones, la nave y su ruta). A bordo y posado: abre la navegación |
 | **Rueda del ratón**, **+ / -** | Zoom |
 | **Clic derecho y arrastrar** | Mirar alrededor (la vista vuelve sola al soltar) |
 | **Botón central**, **0** | Restablecer zoom y vista |
@@ -137,7 +142,14 @@ aterrizaje en el destino o en la plataforma de su estación.
 ### El robot
 
 - Animación procedural: piernas con cinemática inversa cuya zancada cambia con la gravedad local, y poses para caminar, correr, saltar, nadar, deslizarse por el hielo y usar los propulsores.
-- El **cable de carga** es físico (Verlet): cuelga, se arrastra y se suelta si te alejas demasiado del enchufe.
+- El **cable de carga** sale de un carrete del robot y se tiende por el suelo siguiendo el relieve hasta el poste:
+  - al caminar el carrete lo suelta solo; al volver queda **holgura**, que se recoge con **Q** (y X suelta más);
+  - tiene una **longitud máxima** según la mejora (básico 40 u, extendido 140, largo alcance 450, planetario 1400, alcance extremo 3600: llega a la cara opuesta del planeta más grande, FERRUM);
+  - al llegar al tope te retiene; si sigues tirando, la clavija aguanta unos segundos (según la mejora de fiabilidad) y luego **se suelta del poste**;
+  - despegar, subir a la nave o alejarse volando lo desenchufa, y desenchufado se recoge solo;
+  - conectar tarda un segundo; con el cable básico la batería se llena en unos **10 s**, y cuanto **más cable** hay tendido **más lenta** es la carga;
+  - el HUD muestra el estado (conectando, cargando, recogiendo, tensión), la longitud tendida, la reserva del carrete y la holgura.
+- Las mejoras del robot y del cable (batería, eficiencia, carga, longitud, carrete, conductor y fiabilidad) se guardan en el perfil (`upgrades.py`). La tienda para comprarlas llega en la etapa 16.
 - **Batería**:
   - correr y los propulsores la gastan;
   - se recarga sola con luz solar (despacio, nunca te deja tirado);
@@ -215,6 +227,8 @@ estaciones (y en CÉFIRO) y despacio en cualquier sitio con luz.
 
 ![Selenita y PUESTO SELENE](docs/screenshots/selenita.png)
 
+![Mapa del sistema (M y alejar con la rueda)](docs/screenshots/system_map.png)
+
 ### El gigante gaseoso NIMBUS
 
 En la navegación, NIMBUS aparece con la marca ▼ y "DESCENSO ATMOSFÉRICO": la nave
@@ -290,6 +304,7 @@ settings.py       Constantes de física, juego y render
 options.py        Ajustes del jugador (guardados en settings.json) y su aplicación
 system_config.py  Cuerpos del sistema (PlanetSpec), estaciones, postes de carga, fragmentos
 storage.py        Archivos del usuario (JSON, escritura atómica)
+system_map.py     Vista de mapa: paso al sistema completo y superposición (órbitas, nombres, nave)
 savegame.py       Partida guardada: nave, robot, hitos y mundos visitados
 input_state.py    Estado de entrada desacoplado de pygame (permite pruebas)
 controls.py       Acciones y teclas reasignables
@@ -302,7 +317,9 @@ worldgen.py       Generación de los planetas grandes: regiones, relieve, mares,
 belt.py           Cinturón de asteroides: rocas con colisión, esquiva, grava y polvo
 gasgiant.py       Interior del gigante gaseoso: capas, presión, tormentas, HELIO-3, estación flotante
 player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, propulsores, cable
-robot.py          Esqueleto y animación procedural, batería y cable
+robot.py          Esqueleto y animación procedural, batería y cable corto (Verlet)
+tether.py         Cable de carga tendido por el suelo: carrete, holgura, tensión, carga según longitud
+upgrades.py       Mejoras del robot y del cable: niveles, costes, requisitos, estadísticas
 ships.py          Naves: despegue, crucero, aterrizaje, descenso atmosférico, rutas
 ship_designs.py   Modelos de nave y sus características
 economy.py        Minerales, inventario, precios, perfil
@@ -351,15 +368,19 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 200 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 207 pruebas (unos 4,5 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
 ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
 
+La **integración continua** (`.github/workflows/tests.yml`, GitHub Actions) ejecuta
+las pruebas y un arranque de 300 frames sin ventana en Linux, Windows y macOS con
+Python 3.13, y en Linux con Python 3.11.
+
 ## Problemas conocidos
 
-- **No probado en Windows ni en macOS.** Todo se ha desarrollado y probado en Linux, sin ventana real (controladores SDL `dummy`).
+- **Windows y macOS solo comprobados en la integración continua**: las 207 pruebas y un arranque de 300 frames pasan en `windows-latest` y `macos-latest` (GitHub Actions, sin ventana, controladores SDL `dummy`). Nadie ha jugado todavía con ventana, teclado y sonido reales en esos sistemas.
 - **Pantalla completa sin probar en un monitor real.** Con el controlador `dummy` se activa sin errores; si falla, el juego vuelve a ventana y avisa.
 - **Audio sin escuchar.** Se ha comprobado que los sonidos se generan y se reproducen en sus canales, pero no se han escuchado: la mezcla puede necesitar ajustes.
 - **Rendimiento** (Linux sin ventana, sin GPU, a 640×360):
@@ -369,4 +390,3 @@ ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
 
   En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
 - En el cinturón solo chocan las rocas grandes (la grava es decorativa), y las rocas lanzadas no chocan entre sí.
-- Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.

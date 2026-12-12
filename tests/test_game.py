@@ -91,3 +91,18 @@ def test_player_always_visible(game):
         assert -1 <= s.y <= g.canvas.get_height() + 1
     key(pygame.K_d, False)
     key(pygame.K_SPACE, False)
+
+
+def test_main_runs_a_fixed_number_of_frames_and_saves(tmp_path):
+    """Etapa 14: `main.py --frames N` arranca, sale sola por el camino normal y guarda (lo usa la CI)."""
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PLANETARY_SANDBOX_HOME=str(tmp_path), SDL_VIDEODRIVER="dummy",
+               SDL_AUDIODRIVER="dummy")
+    res = subprocess.run([sys.executable, os.path.join(root, "main.py"), "--frames", "60", "--scale", "1"],
+                         env=env, capture_output=True, timeout=300)
+    assert res.returncode == 0, res.stderr.decode(errors="replace")[-2000:]
+    for name in ("profile.json", "savegame.json", "settings.json"):
+        assert (tmp_path / name).is_file()

@@ -44,7 +44,7 @@ GRAVITY_TRANSITION = 0.15   # el 2º planeta debe aportar al menos este % para h
 
 # --- Cámara ---------------------------------------------------------------
 ZOOM_DEFAULT = 1.4
-ZOOM_MIN = 0.008            # permite ver el sistema entero
+ZOOM_MIN = 0.006            # permite ver el sistema entero (vista de mapa)
 ZOOM_MAX = 2.6
 ZOOM_AIR_FACTOR = 0.8       # se aleja un poco en el aire para ver destinos
 CAM_POS_SMOOTH = 6.5
@@ -125,8 +125,10 @@ JET_THRUST = 980.0          # u/s² de los propulsores (supera la gravedad de su
 JET_DRAIN = 22.0            # energía/s con los propulsores encendidos
 JET_MAX_SPEED = 260.0       # velocidad relativa máxima que pueden imprimir los propulsores
 SOLAR_RECHARGE = 0.6        # energía/s con luz solar de referencia (nunca te deja tirado)
-CABLE_RECHARGE = 25.0       # energía/s enchufado a un punto de carga
-CABLE_HEAL = 8.0            # salud/s enchufado
+CABLE_RECHARGE = 25.0       # (antes de la Etapa 15) energía/s enchufado; ahora ver CABLE_CHARGE_BASE
+CABLE_CHARGE_BASE = 11.0    # energía/s junto al poste con el cable básico (≈10 s de 0 a 100 %)
+CABLE_CONNECT_TIME = 1.0    # s de conexión antes de que empiece a llegar energía
+CABLE_HEAL = 8.0            # salud/s enchufado (a la velocidad de carga base; escala con ella)
 CHARGE_REACH = 16.0         # distancia máxima para enchufar el cable (u)
 
 # --- Economía -------------------------------------------------------------------

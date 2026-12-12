@@ -26,6 +26,9 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 10 | `2de4474` | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
 | 11 | `a9beede` | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
 | 12 | `9965b74` | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
+| 13 | `1306fe4` | Vista de mapa hasta el sistema completo, con superposición (ver abajo) |
+| 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
+| 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -167,9 +170,63 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_belt.py` (11): rocas independientes de la densidad, zonas despejadas, choque de la nave (rotura, rebote, regeneración), 6 rutas que chocan sin esquivar y no chocan esquivando, rocas lanzadas lenta y rápida, rebote y daño del robot, cambio de densidad. `test_options` y `test_outer` usan ahora `n_gravel` (el número de rocas decorativas), porque `count` incluye las peligrosas.
 - Comprobado visualmente: el cinturón se dibuja igual y no hay saltos en el borde de las zonas despejadas.
 
+### Etapa 13: mapa del sistema completo (hecha)
+
+- **Se conserva** el comportamiento de M: abre el mapa con el zoom de antes (0,075) alrededor del jugador, y otra pulsación lo cierra y recupera el zoom. La prueba antigua `test_map_view_and_shards` pasa sin cambios.
+- **`system_map.py`** (nuevo):
+  - `fit_zoom`: el zoom con el que cabe todo el sistema (cuerpos y cinturón) con rotación 0 (≈0,0076 a 640×360). `settings.ZOOM_MIN` baja de 0,008 a 0,006 para poder llegar.
+  - `blend`: 0 con el zoom del mapa cercano, 1 con el del sistema (interpolación logarítmica suavizada). Se calcula con el zoom **real** de la cámara, así el centro se desplaza al ritmo del alejamiento y la nave no sale de la pantalla durante la transición.
+  - `camera_target`: mezcla el objetivo de la cámara (jugador o nave) con el Sol y lleva la rotación a 0 (norte arriba).
+  - `draw_overlay`: órbitas de los cuerpos principales, bordes del cinturón, punto mínimo y nombre de cada cuerpo, estaciones de superficie y flotantes, la nave (y su ruta en vuelo) y el robot. Las etiquetas no se solapan: un cuerpo principal prueba debajo, encima, derecha e izquierda; una luna sin sitio no se rotula.
+- En el mapa, la rueda no aleja más allá de 0,85 · `fit_zoom`. Al cerrar el mapa se borra el desplazamiento manual.
+- **Rendimiento** (mediana ms/frame): mapa cercano 8,6; intermedio 11,2; sistema completo 12,5.
+- **Pruebas**: `tests/test_map.py` (4): la mezcla va de 0 a 1 y es monótona; `fit_zoom` contiene todos los cuerpos; con eventos reales (M y rueda) el mapa llega al sistema centrado en el Sol con rotación 0, marca todos los cuerpos principales, las órbitas, todas las estaciones, la nave y el robot, y al cerrar vuelve al zoom y a la posición del jugador; la ruta y la nave se marcan durante un crucero.
+- Captura nueva: `docs/screenshots/system_map.png`.
+
+### Etapa 14: verificación y robustez (hecha)
+
+- **Pendientes caminables**: `_limit_slope` (suavizado local) necesita del orden de anchura² iteraciones en acantilados altos y se quedaba en su tope de 4000 con TITAN (1,37), SELENITA (1,05) y FERRUM (1,06) por encima del límite. Nuevo `worldgen._clamp_slope`, que se aplica al final y solo si hace falta:
+  - recorre el perfil en los dos sentidos y **eleva** el lado bajo de cada escalón (talud); nunca excava, así que no aparece tierra bajo el mar. Después se vuelve a asentar el agua;
+  - comprobado contra la versión anterior: TERRA, VERDANT, CRYON, IGNIS y UMBRA son idénticos byte a byte, y el agua de todos los planetas también. Cambian 1397/431/932 muestras de TITAN/SELENITA/FERRUM (como mucho 15,3/2,6/5,5 u). Pendiente máxima ahora: 0,95 en todos.
+- **`main.py --frames N`**: juega N frames y sale por el camino normal (guarda). Lo usa la CI como comprobación de arranque.
+- **Integración continua** (`.github/workflows/tests.yml`): pruebas y arranque de 300 frames (comprobando que se escriben `profile.json`, `savegame.json` y `settings.json`) en ubuntu, windows y macos con Python 3.13, y en ubuntu con Python 3.11.
+  - **Primera ejecución** (run 48986149752, commit `e4ca0d6`): las cuatro configuraciones en verde. 207 pruebas pasan en cada una (Linux 3,5 min, macOS 4,5 min, Windows 5,6 min) y el arranque también.
+  - Es la primera vez que el juego se ejecuta en Windows y macOS, aunque sin ventana real.
+- **Python 3.11** comprobado también en local (entorno virtual limpio, NumPy 2.4.6).
+- **Revisión final**: partida guardada en una luna en órbita → al cargar, el robot está sobre su superficie y sigue caminando sin daño.
+- **Pruebas nuevas** (3): todas las superficies sólidas cumplen la pendiente, `_clamp_slope` es exacto, solo sube y no cambia un perfil válido, y `main.py --frames` sale con código 0 y guarda.
+
+### Etapa 15: cable de carga avanzado (hecha)
+
+Petición "Three new development phases", fase 1. Las fases 2 y 3 son las etapas 16 y 17; la antigua etapa 15 (taladros) pasa a ser la 18.
+
+- **`upgrades.py`** (nuevo): datos de todas las mejoras, en dos ramas ampliables (`BRANCHES`).
+  - **Robot**: batería (100→230), eficiencia de movimiento (gasto ×1→×0,55), eficiencia de carga (×1→×1,8) y exploración (resistencia al calor, la presión, los rayos y la lava, 0→50 %).
+  - **Cable**: longitud (5 niveles con nombre: BÁSICO 40 u, EXTENDIDO 140, DE LARGO ALCANCE 450, PLANETARIO 1400, DE ALCANCE EXTREMO 3600), velocidad del carrete (30→500 u/s), conductor (×1→×3) y fiabilidad (aguanta la tensión 1→15 s).
+  - Cada nivel cuesta créditos y minerales y puede pedir niveles de otras mejoras. `can_buy`/`buy` usan el `Profile` existente. Los niveles se guardan en `profile.json` (`upgrades`), y al cargar se limpian los valores dañados.
+  - **Aún no hay tienda**: los niveles se compran en la interfaz del árbol de mejoras de la etapa 16. Hasta entonces se juega con el nivel 0 de todo.
+- **`tether.py`** (nuevo): el cable largo es un recorrido sobre la superficie del planeta, con la posición expresada como longitud de arco (tablas por planeta, `arc_at`/`angle_at`). Por eso sigue el relieve y puede dar media vuelta al planeta.
+  - Tendido automático al caminar. Al volver queda **holgura**, que se dibuja como un cable flojo; **Q** la recoge y **X** suelta más del carrete. Se guarda el sobrante y se ve la reserva.
+  - Al llegar a la longitud máxima el robot queda **retenido** (en el aire se anula la velocidad hacia fuera). Si sigues tirando se acumula tensión; pasado el tiempo de fiabilidad la clavija **se suelta del poste**.
+  - Despegar, subir a la nave o alejarse más de 420 u del suelo lo arranca. Desenchufado, el cable se recoge solo a 1,5× la velocidad del carrete.
+  - **Carga**: conectar tarda 1 s. Luego `CABLE_CHARGE_BASE` (11/s) × eficiencia / (1 + tendido/conductor). Con el básico una batería vacía se llena en unos 10 s (medido: 8,5–12 s en la prueba). Más cable → más lento; las mejoras lo compensan.
+  - El cable corto de Verlet (`robot.ChargeCable`) se conserva: une el robot con el último punto del cable tendido, así sigue colgando y balanceándose.
+- **HUD**: barra de longitud (roja en el tope), estado (CONECTANDO %, CARGANDO x/S · LLENA EN n S, BATERÍA LLENA, RECOGIENDO, ¡TENSIÓN n%!), nombre del cable, reserva y holgura. Sonidos nuevos: carrete, carga lista, aviso de tensión, batería llena.
+- **Dibujo**: `renderer._draw_tether` dibuja solo el tramo visible, con franjas si hay zoom y pulsos de energía mientras carga. Captura: `docs/screenshots/cable.png`.
+- **Pruebas**: `tests/test_cable.py` (15):
+  - tablas de arco;
+  - carga básica en unos 10 s, carga más lenta con más cable y más rápida con mejoras;
+  - los 5 niveles retienen al robot en su longitud;
+  - el extremo llega a la cara opuesta de FERRUM y sigue cargando;
+  - holgura, Q y X; recogida tras desenchufar; la fiabilidad alarga el tiempo antes de soltarse; despegar arranca el cable;
+  - teclado real (E, D, A, Q, X) con HUD y dibujo;
+  - compra y guardado de mejoras.
+  - `tests/test_robot.py` está adaptado a la nueva API.
+- **Comprobado en el juego** (sin ventana, capturas revisadas): básico y planetario en TERRA, el cable sigue el relieve, la holgura se recoge y al desenchufar se recoge solo.
+
 ## Estado actual
 
-- Etapas 1–12 terminadas. 200 pruebas pasan (~3,4 min).
+- Etapas 1–15 terminadas. 222 pruebas pasan en Linux. Las etapas 16 y 17 están pendientes, en ese orden.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -182,29 +239,30 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | hecha |
 | 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | hecha |
 | 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | hecha |
-| 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | pendiente |
-| 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
-| 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
+| 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | hecha |
+| 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | hecha |
+| 15 | Cable de carga avanzado (fase 1 de "Three new development phases"): 5 longitudes, tendido por el relieve, carrete, carga según la longitud, estado en el HUD | hecha |
+| 16 | Barra rápida de 5 huecos (teclas 1–5), inventario 5×3 con arrastrar y soltar, el robot como objeto fijo, interfaz "Árbol de mejoras" (ramas robot y cable) que usa `upgrades.py` | pendiente |
+| 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | pendiente |
+| 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 200 pruebas.
-2. Etapa 13: mapa del sistema completo (ver tabla).
-3. Después, la etapa 14.
-4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 222 pruebas.
+2. Etapa 16 (barra rápida, inventario y árbol de mejoras), luego la 17. La etapa 18 (taladros) solo cuando el usuario lo pida.
+3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
 
-- **Windows sin probar**.
+- **Windows y macOS**: pruebas y arranque en verde en la CI (sin ventana). Nadie ha jugado con ventana real en esos sistemas.
 - **Pantalla completa sin probar en un monitor real**.
 - **Audio sin escuchar**: solo probado con el controlador `dummy`; la mezcla puede necesitar ajustes.
 - **Rendimiento en superficie**: 10–15 ms por frame (ver Etapa 10). Los 22 ms anteriores se midieron en la aparición antigua y no son comparables.
+- **Cable**: el cable tendido no se guarda en la partida (al cargar aparece recogido; la etapa 17 guarda el estado del cable). Bajo el agua el cable va por el fondo, porque sigue el perfil del terreno.
 - **Partida guardada**: no se guardan las rocas lanzadas, la posición de las lunas en su órbita ni los recursos recogidos (reaparecen). Las naves del hangar no tienen posición: esperan en la estación donde se cambia de nave.
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
-- **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
 - **Cinturón**: solo chocan las 160 rocas grandes; la grava y el polvo son decorativos. Las rocas lanzadas no chocan entre sí.
-- **Mapa**: la vista de mapa solo se aleja alrededor del planeta actual. Etapa 13.
 - **Gigante gaseoso**:
   - el robot a pie no puede recoger minerales sólidos dentro del gas (no hay);
   - las tormentas solo existen en su capa;

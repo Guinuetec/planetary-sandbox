@@ -27,6 +27,7 @@ import settings as S
 from health import Health
 from input_state import InputState
 from robot import Battery, ChargeCable, RobotRig
+from tether import Tether
 from physics import (GravitySample, approach, approach_angle, perp, unit,
                      vec_angle, wrap_angle)
 
@@ -53,7 +54,10 @@ class Player:
         self.time = 0.0
         self.rig = RobotRig()
         self.cable = ChargeCable(self.pos)
+        self.tether = Tether()            # cable largo tendido por el suelo (Etapa 15)
+        self.reel = 0                     # −1 recoger cable, +1 soltar (entrada de este paso)
         self.battery = Battery()
+        self.drain_mult = 1.0             # mejora de eficiencia de movimiento
         self.jetting = False          # propulsores encendidos (en el aire, SALTAR otra vez)
         self.jet_ready = False        # el salto se ha soltado desde que se despegó
         self.move_input = 0
@@ -109,7 +113,9 @@ class Player:
         self.prev_pos = Vector2(self.pos)
         self.prev_up_angle = self.up_angle
         self.jetting = False
+        self.tether.stow()
         self.cable.disconnect()
+        self.cable.seg_len = self.cable.SEG_LEN
         self.cable.reset(self.world_point(-2.6, 6.6), -n)
         self.events.append(("spawn", planet))
 
@@ -160,12 +166,31 @@ class Player:
         ground = self.planet or self.gravity.dominant
         if ground is not None and not ground.solid:
             ground = None
+        rate = self.tether.update(dt, self, self.reel)
+        for ev in self.tether.pop_events():
+            self.events.append(ev)
+        self._hook_cable(anchor)
         if self.cable.update(dt, anchor, self.vel, gvec, ground):
-            self.events.append(("unplug", None))
-        self.battery.charging = self.cable.connected
-        if self.cable.connected:
-            self.battery.recharge(S.CABLE_RECHARGE * dt)
-            self.health.heal(S.CABLE_HEAL * dt)
+            self.events.append(("unplug", "stretch"))
+        self.battery.charging = self.tether.connected
+        if rate > 0.0:
+            self.battery.recharge(rate * dt)
+            self.health.heal(S.CABLE_HEAL * rate / S.CABLE_CHARGE_BASE * dt)
+
+    def _hook_cable(self, anchor: Vector2) -> None:
+        """Engancha el extremo del cable corto: al enchufe, al suelo (cable tendido) o a nada."""
+        t, c = self.tether, self.cable
+        if t.planet is None:
+            if c.socket is t.pin:
+                c.socket = None
+            c.seg_len = c.SEG_LEN
+            c.show_plug = True
+            return
+        c.socket = t.pin
+        c.auto_release = False
+        c.show_plug = t.pin_is_socket
+        need = (t.pin.pos - anchor).length() * 1.12
+        c.seg_len = max(c.SEG_LEN, need / c.SEGMENTS)
 
     # ------------------------------------------------------------------
     def _update_ground(self, dt: float, inp: InputState) -> None:
@@ -184,7 +209,7 @@ class Player:
         accel_k = S.ICE_ACCEL_FACTOR + (1.0 - S.ICE_ACCEL_FACTOR) * fric
         sprint = getattr(inp, "sprint", False) and not self.battery.empty
         if sprint and abs(gs) > S.WALK_SPEED * 0.5:
-            self.battery.drain(S.SPRINT_DRAIN * dt)
+            self.battery.drain(S.SPRINT_DRAIN * self.drain_mult * dt)
         top = S.WALK_SPEED_SPRINT if sprint else S.WALK_SPEED
         if submerged:
             top *= S.WATER_WALK_FACTOR
@@ -369,7 +394,7 @@ class Player:
             self.jetting = True
             self.jumping = False
             self.jump_buffer = 0.0
-        if not self.battery.drain(S.JET_DRAIN * dt):
+        if not self.battery.drain(S.JET_DRAIN * self.drain_mult * dt):
             self.jetting = False
             return
         thrust = (-down + self.right * (self.move_input * 0.45))

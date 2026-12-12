@@ -108,6 +108,8 @@ class Renderer:
         self.ambient_drawn = self.ambient.draw(c, cam, t)
         for ship in ships:
             self._draw_ship(ship, cam, t)
+        if not hide_player and getattr(player, "tether", None) is not None and player.tether.planet is not None:
+            self._draw_tether(player.tether, cam, t)
         if not hide_player:
             pos, up_angle = player.render_state(alpha)
             self._draw_shadow(player, pos, world, cam)
@@ -558,6 +560,50 @@ class Renderer:
             h = (player.pos - p.center).length() - p.height_at(la)
             if h < 40:
                 cast(c, p, la, 3.0, _S.PLAYER_HEIGHT * 0.9, cam, 1.0 - max(0.0, h) / 40.0)
+
+    def _draw_tether(self, tether, cam, t: float) -> None:
+        """Cable largo apoyado en el terreno, con pulsos de energía mientras carga."""
+        from robot_render import CABLE, CABLE_STRIPE, OUTLINE
+        c = self.canvas
+        W, H = c.get_size()
+        z = cam.zoom
+        pts_w = tether.ground_points(step=max(1.0, 3.0 / max(z, 1e-3)))
+        if len(pts_w) < 2:
+            return
+        pts = [cam.world_to_screen(p) for p in pts_w]
+        # Descarta lo que está fuera de la pantalla (los tramos largos dan la vuelta al planeta).
+        runs, cur = [], []
+        for s in pts:
+            if -20 <= s.x <= W + 20 and -20 <= s.y <= H + 20:
+                cur.append(s)
+            elif cur:
+                runs.append(cur)
+                cur = []
+        if cur:
+            runs.append(cur)
+        w = max(1, int(round(0.9 * z)))
+        self.tether_drawn = 0
+        for run in runs:
+            if len(run) < 2:
+                continue
+            pygame.draw.lines(c, OUTLINE, False, run, w + 2)
+            pygame.draw.lines(c, CABLE[1], False, run, w)
+            self.tether_drawn += len(run)
+        if z >= 0.6:
+            for i in range(3, len(pts) - 1, 6):
+                a, b = pts[i], pts[i + 1]
+                if 0 <= a.x < W and 0 <= a.y < H:
+                    pygame.draw.line(c, CABLE_STRIPE, a, b, max(1, w - 1))
+        if tether.phase == "charging":
+            # Pulsos que viajan del poste al robot; más lentos y espaciados si la carga es lenta.
+            k = tether.rate / max(1e-6, 11.0)
+            n = len(pts)
+            spacing = max(6, int(14 / max(0.2, k)))
+            off = int(t * 30 * max(0.2, k)) % spacing
+            for i in range(off, n, spacing):
+                s = pts[i]
+                if 0 <= s.x < W and 0 <= s.y < H:
+                    pygame.draw.circle(c, (150, 255, 200), (int(s.x), int(s.y)), max(1, w))
 
     def _draw_shadow(self, player, pos: Vector2, world, cam) -> None:
         planet = player.planet or player.gravity.dominant

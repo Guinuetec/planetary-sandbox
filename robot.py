@@ -264,8 +264,11 @@ class ChargeCable:
     def __init__(self, anchor: Vector2):
         self.points = [Vector2(anchor) for _ in range(self.SEGMENTS + 1)]
         self.prev = [Vector2(anchor) for _ in range(self.SEGMENTS + 1)]
-        self.socket = None          # objeto con .socket_pos() (punto de carga)
+        self.socket = None          # objeto con .socket_pos() (punto de carga o enganche al suelo)
         self.plug_dir = Vector2(0, 1)
+        self.seg_len = self.SEG_LEN # el cable largo (tether.py) lo alarga si el robot vuela
+        self.auto_release = True    # se suelta por estiramiento (sin cable largo que lo gestione)
+        self.show_plug = True       # dibujar la clavija en el extremo
 
     @property
     def length(self) -> float:
@@ -305,7 +308,7 @@ class ChargeCable:
             end = self.socket.socket_pos()
             pts[-1].update(end)
             prev[-1].update(end)
-        L = self.SEG_LEN
+        L = self.seg_len
         for it in range(6):
             for i in range(1, len(pts)):
                 a = pts[i - 1]
@@ -329,7 +332,7 @@ class ChargeCable:
         d = pts[-1] - pts[-2]
         if d.length_squared() > 1e-6:
             self.plug_dir = d.normalize()
-        if end is not None and (end - anchor).length() > self.length * self.MAX_STRETCH:
+        if self.auto_release and end is not None and (end - anchor).length() > self.length * self.MAX_STRETCH:
             self.socket = None
             return True
         return False
