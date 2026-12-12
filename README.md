@@ -62,6 +62,8 @@ Al arrancar se generan y pintan los mundos (unos segundos, con pantalla de carga
 El juego se dibuja a 640×360 y se escala con un factor entero. `python main.py
 --scale 3` abre la ventana a 1920×1080. La escala también se puede cambiar en
 **Ajustes**, y `--scale` tiene prioridad sobre el valor guardado.
+`python main.py --frames 300` arranca, juega 300 frames y sale guardando
+(comprobación de arranque; la usa la integración continua).
 
 ### Archivos del jugador
 
@@ -354,11 +356,15 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 204 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 207 pruebas (unos 4,5 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
 ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
+
+La **integración continua** (`.github/workflows/tests.yml`, GitHub Actions) ejecuta
+las pruebas y un arranque de 300 frames sin ventana en Linux, Windows y macOS con
+Python 3.13, y en Linux con Python 3.11.
 
 ## Problemas conocidos
 
@@ -372,4 +378,3 @@ ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
 
   En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
 - En el cinturón solo chocan las rocas grandes (la grava es decorativa), y las rocas lanzadas no chocan entre sí.
-- Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.
