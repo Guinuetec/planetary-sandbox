@@ -22,7 +22,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 6 | `95ec7d6` | Gigante gaseoso NIMBUS explorable (ver abajo) |
 | 7 | `45cf75d` | Audio procedural: efectos y música por entorno (ver abajo) |
 | 8 | `3dc6b46` | Menú de ajustes con guardado y reasignación de teclas (ver abajo) |
-| 9 | (este commit) | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
+| 9 | `9710a84` | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
