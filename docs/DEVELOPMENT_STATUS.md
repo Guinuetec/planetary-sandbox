@@ -25,7 +25,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 9 | `9710a84` | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
 | 10 | `2de4474` | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
 | 11 | `a9beede` | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
-| 12 | (pendiente de commit) | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
+| 12 | `9965b74` | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
