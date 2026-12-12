@@ -123,6 +123,7 @@ class World:
                        for st in self.stations):
                     continue
                 self.chargers.append(ChargingPost(p, ang))
+        self._clear_tall_trees(start)
         self.ships: list = []
         # Interior de los gigantes gaseosos y sus estaciones flotantes.
         self.interiors = {p.name: GasInterior(p, p.seed + 31) for p in self.planets if p.kind == "gas"}
@@ -166,6 +167,22 @@ class World:
             if score > best_score:
                 best, best_score = a, score
         return best
+
+    def _clear_tall_trees(self, start) -> None:
+        """Quita los árboles altos encima de los postes de carga y del punto de aparición."""
+        spots = {}
+        for ch in self.chargers:
+            spots.setdefault(ch.planet, []).append(ch.angle)
+        spots.setdefault(start, []).append(self.spawn_angle)
+        for p, angs in spots.items():
+            before = len(p.decorations)
+            keep = [d for d in p.decorations if not d.kind.startswith("tree_") or
+                    all(abs((d.angle - a + math.pi) % math.tau - math.pi) * p.radius > 24 for a in angs)]
+            if len(keep) != before:
+                p.decorations[:] = keep
+                if p.large is not None and p.large.decorations is not p.decorations:
+                    p.large.decorations[:] = keep
+                p.decor_angles = [d.angle for d in p.decorations]
 
     @staticmethod
     def dry_angle_near(planet, angle: float, max_shift: float = 0.6) -> float:

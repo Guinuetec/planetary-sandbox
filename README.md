@@ -334,6 +334,17 @@ Si el sistema no tiene audio, el juego funciona igual, sin sonido.
 
 ![Nieve en Cryon](docs/screenshots/cryon_snow.png)
 
+- **Atmósferas según su composición**: cada mundo tiene la suya (TERRA nitrógeno y oxígeno azul, VERDANT húmeda y verdosa, IGNIS de CO2 y ceniza rojiza, CRYON fina con cristales de hielo, UMBRA de metano verde azulado; TITAN y FERRUM apenas un velo de polvo).
+  - El color va del horizonte al cénit, se aclara con la altura, casi desaparece de noche y se vuelve naranja en el **amanecer y el atardecer**; el limbo iluminado brilla.
+  - **Niebla baja** que llena los valles y deja asomar las cumbres.
+  - Dentro de una atmósfera el **cielo se tiñe** de su color y tapa en parte las estrellas; al despegar el tinte se desvanece poco a poco hasta el negro del espacio.
+  - Las lunas sin aire tienen el borde recortado contra el espacio; el gigante gaseoso tiene una capa enorme y brillante.
+- **Árboles altos procedurales**, distintos en cada planeta y más densos en selvas y bosques: robles, abedules y coníferas de hasta 70 u en TERRA; gigantes de la selva con copa en parasol, raíces tabulares y lianas (hasta 96 u) y sauces en VERDANT; tallos luminosos en espiral en UMBRA; troncos calcinados con brasas en IGNIS; pinos escarchados en CRYON. De lejos se dibujan simplificados.
+
+![Atmósferas: puesta de sol en TERRA y metano en UMBRA](docs/screenshots/atmospheres.png)
+
+![Árboles de cada planeta](docs/screenshots/trees.png)
+
 - **Sombras** tramadas de la vegetación, las estaciones, las naves y el robot, proyectadas en sentido contrario al Sol (alargadas al amanecer y al atardecer, sin sombra de noche).
 - **Partículas ambientales** según la región: nieve, ceniza y brasas, polvo, esporas, destellos.
 - La vegetación alta se mece con el viento en los planetas con atmósfera.
@@ -399,6 +410,8 @@ audio.py          Síntesis de efectos y música, AudioManager
 
 renderer.py       Orquesta el dibujo de todo
 large_render.py   Planetas grandes por píxel en coordenadas polares
+atmosphere.py     Atmósferas por composición: colores, dispersión aproximada, niebla, tinte del cielo
+flora.py          Árboles altos procedurales por especie y su densidad por región
 planet_render.py  Cuerpos pequeños por píxel
 gas_render.py     Velo atmosférico, tormentas, rayos y estación flotante
 star_render.py    El Sol

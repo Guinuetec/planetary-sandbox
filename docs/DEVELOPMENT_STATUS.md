@@ -32,7 +32,8 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 16 | `5a0a3d7` | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
 | 17 | `218ed6b` | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
 | 19 | `cf6e5f7` | Robot rediseñado: piezas, articulaciones, pinza, carrete, giro suave, gestos en reposo, pose de carga, polvo al pisar (ver abajo) |
-| 20 | (ver git log) | Fallo de los océanos que se deslizaban con el tiempo (causa raíz corregida) y agua con profundidad, crestas, reflejos, espuma y transparencia (ver abajo) |
+| 20 | `bdc9abf` | Fallo de los océanos que se deslizaban con el tiempo (causa raíz corregida) y agua con profundidad, crestas, reflejos, espuma y transparencia (ver abajo) |
+| 21 | (ver git log) | Atmósferas según la composición (dispersión aproximada, puestas de sol, niebla baja, tinte del cielo al entrar) y árboles altos procedurales por especie y bioma (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -343,9 +344,25 @@ Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sig
 - **Pruebas** `tests/test_ocean.py` (4): nunca hay agua dibujada sobre celdas secas ni falta donde hay agua, para tiempos de 0 a 10⁷ s y en todos los planetas con mar; lo dibujado coincide con `liquid_at`; ola sin costura y acotada con `t` enorme; y una costa dibujada a t=0, 1 h y 24 h conserva el agua en el mismo sitio. Con el código anterior fallan 3 de las 4 (comprobado).
 - **Comprobado**: capturas de una costa de TERRA a t=0, 10 min y 2 h (zoom 2,6 y 1,0) con el agua en su cuenca; `docs/screenshots/ocean.png`. Dibujo del planeta a 640×360 con la costa en pantalla: unos 17 ms a zoom 2,6 y 10 ms a zoom 1 (antes 20 y 15; la medida varía entre ejecuciones).
 
+### Etapa 21: atmósferas y vegetación (hecha)
+
+- **`atmosphere.py`** (nuevo): un `AtmosphereProfile` por cuerpo con su composición (texto), colores de cénit, horizonte y puesta, densidad, altura, brillo del limbo y niebla. `profile_for(planet)` elige por receta (planetas grandes), tipo (gigante gaseoso) o bioma; las lunas y asteroides sin aire no tienen perfil. Solo es aspecto: el rozamiento sigue usando `atm_density`.
+  - `sky_color(perfil, h, sol)`: aproximación de la dispersión. Del horizonte al cénit según la altura; opacidad ≈ (1 − h)²; de día fuerte y de noche casi nada; en el terminador tira al color de la puesta; brillo del limbo iluminado.
+  - `camera_sky(world, pos, luz)`: tinte del cielo para quien está en `pos`. Manda el cuerpo cuya superficie está más cerca (una luna sin aire dentro del alcance del cielo de su planeta no hereda ese cielo), y la opacidad crece al bajar (transición espacio↔atmósfera, hasta 4 alturas de capa).
+- **`large_render.py`**: la capa de aire usa una tabla (Sol × altura → color y opacidad) construida con `sky_color`, colores empaquetados y cobertura tramada en dos niveles (mezcla al 50 % con una operación de bits y color pleno). Con eso la atmósfera nueva no cuesta más que la anterior. **Niebla** por debajo de una altitud absoluta (percentil 40 del relieve + espesor): llena valles y cuencas y deja asomar cumbres. Las **nubes** tienen densidad continua con bordes tramados, sombreado de arriba abajo y derivan despacio con el viento.
+- **`planet_render.py`**: los cuerpos pequeños sin aire ya no tienen halo; los que lo tienen usan el color de su perfil.
+- **`renderer.py`**: `_draw_sky` tiñe el fondo con el color del cielo (alfa máx. 0,62 para que la estética espacial siga ahí).
+- **`flora.py`** (nuevo): 8 especies de árbol procedurales (roble, abedul, conífera alta, gigante emergente, sauce, tallo luminoso, tronco calcinado, pino escarchado). Cada una con altura (14–96 u), ramificación recursiva, forma de copa (redonda, cónica, parasol, colgante, bulbos, desnuda, escarchada), raíces tabulares, lianas o brasas. Cada árbol lleva una versión simplificada (`lod`).
+  - `REGION_TREES` reparte las especies por región (`TREE_DENSITY` = 4 árboles por cada 100 u y peso): bosque y selva densos, pradera rala, sin árboles en TITAN, FERRUM ni SELENITA. Se colocan con su propio generador de azar, así el resto del mundo (yacimientos, hitos, géiseres) no cambia. Nunca en el agua ni en pendientes fuertes; `World` quita los que caen encima de un poste de carga o del punto de aparición.
+  - `draw_decorations` usa la versión simplificada si el árbol mide menos de 44 px en pantalla y omite el relleno interior de los árboles pequeños.
+  - Recuento en la semilla 2024: TERRA 35, VERDANT 86, UMBRA 40, CRYON 21, IGNIS 5.
+- **Pruebas** `tests/test_atmosphere_flora.py` (8): perfiles distintos por tipo de cuerpo (rocosos, gaseoso, lunas sin aire); modelo de dispersión (altura, día/noche, puesta más roja); transición espacio↔atmósfera monótona, sin cielo de noche ni en una luna sin aire; halo dibujado solo donde hay aire; tabla igual al modelo y niebla entre valles y cumbres; especies variadas con versión simplificada; árboles por planeta según el bioma, nunca en el agua ni sobre postes; generación determinista.
+- **Comprobado** con capturas: TERRA, VERDANT, IGNIS, CRYON y UMBRA a mediodía y al atardecer a zoom 2,0/1,4/0,5/0,3 (`docs/screenshots/atmospheres.png`), lunas sin aire frente a NIDO y NIMBUS desde fuera, y cada especie de cerca (`docs/screenshots/trees.png`).
+- **Rendimiento** (dibujo completo a 640×360 en este contenedor, medida con mucho ruido entre ejecuciones): TERRA igual que antes (≈15 ms a zoom 1,4); en la selva de VERDANT, con unos 40 árboles en pantalla, ≈17–23 ms frente a ≈11–14 ms antes. El coste extra está en dibujar las piezas de los árboles con `pygame.draw`; la atmósfera no añade coste.
+
 ## Estado actual
 
-- Etapas 1–17, 19 y 20 terminadas. 252 pruebas pasan en Linux (las 242 hasta la etapa 17 también en Windows y macOS: CI run 48995448907). La etapa 18 (taladros) sigue sin empezar; etapas 21–24 en curso.
+- Etapas 1–17 y 19–21 terminadas. 260 pruebas pasan en Linux (las 242 hasta la etapa 17 también en Windows y macOS: CI run 48995448907). La etapa 18 (taladros) sigue sin empezar; etapas 22–24 en curso.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -366,14 +383,14 @@ Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sig
 | 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
 | 19 | Rediseño visual y de animación del robot (petición "Exploration & Visual Expansion") | hecha |
 | 20 | Fallo de los océanos que se mueven con el tiempo (causa raíz + pruebas) y mejor aspecto del agua | hecha |
-| 21 | Atmósferas según la composición y árboles altos procedurales según el bioma | pendiente |
+| 21 | Atmósferas según la composición y árboles altos procedurales según el bioma | hecha |
 | 22 | Escala planetaria: planetas más grandes, el Sol mayor que NIMBUS, modelo de escala documentado | pendiente |
 | 23 | Cuevas abisales de TITAN con transparencia local del planeta | pendiente |
 | 24 | Mejoras de calidad de vida: navegación, balizas, objetivos, avisos, accesibilidad | pendiente |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 252 pruebas.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 260 pruebas.
 2. Etapas 15–17 terminadas. Conviene que el usuario revise el PR #4 (sin fusionar). La etapa 18 (taladros y naves de carga) solo cuando lo pida.
 3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py` (menú) o `... python main.py --slot 1` (sin menú).
 

@@ -29,6 +29,7 @@ import numpy as np
 import pygame
 
 import lighting
+from atmosphere import profile_for, sky_color, smoothstep
 import settings as S
 from background import BAYER4
 from procgen import fbm
@@ -47,6 +48,7 @@ def _ramp6(color) -> list:
     return [(int(r * k), int(g * k), int(b * k)) for k in (0.38, 0.52, 0.66, 0.8, 0.92, 1.0)]
 
 
+ATM_SUN, ATM_H = 41, 24   # resolución de la tabla de la atmósfera
 WAVE_AMP = 0.9        # unidades de mundo
 WAVE_SPEED = (2.4, -3.7)  # rad/s de las dos componentes del oleaje
 
@@ -119,7 +121,8 @@ class LargeBodyVisual:
         th = np.linspace(0, 1, n, endpoint=False, dtype=np.float32)
         cn = fbm(np.cos(th * TAU) * planet.radius / 70 + 50, np.sin(th * TAU) * planet.radius / 70 + 50,
                  planet.seed + 99, 4)
-        self.cloud_th = (cn > 0.56).astype(np.float32)
+        # Densidad continua de las nubes (bordes tramados en vez de bloques).
+        self.cloud_den = np.clip((cn - 0.52) / 0.12, 0.0, 1.0).astype(np.float32)
         self.surf_emis = self.emis_mat[self.surf].astype(np.float32)
         self.surf6 = self.surf * S.SHADE_LEVELS
         self.sub6 = self.sub * S.SHADE_LEVELS
@@ -137,11 +140,49 @@ class LargeBodyVisual:
         self.wave_k = (max(1, round(n / 24.0)), max(1, round(n / 9.5)))
         self._cells = np.arange(n)
         self._surf_t = None
+        # Atmósfera según la composición (atmosphere.py).
+        prof = profile_for(planet)
+        self.prof = prof
+        if prof.visible:
+            self.atm_w = max(self.atm_w, prof.height)
+        # Tabla (Sol × altura) -> color y opacidad, con la misma fórmula que atmosphere.sky_color.
+        lut_c = np.zeros((ATM_SUN, ATM_H, 3), dtype=np.float32)
+        lut_a = np.zeros((ATM_SUN, ATM_H), dtype=np.float32)
+        lut_f = np.zeros((ATM_SUN, 3), dtype=np.float32)
+        lut_fd = np.zeros(ATM_SUN, dtype=np.float32)
+        for i in range(ATM_SUN):
+            sun = -1.0 + 2.0 * i / (ATM_SUN - 1)
+            day = smoothstep(-0.25, 0.35, sun)
+            for j in range(ATM_H):
+                h = (j + 0.5) / ATM_H
+                col, a = sky_color(prof, h, sun)
+                # Brillo del limbo en la cara de día (camino óptico largo junto al suelo).
+                a += 0.3 * prof.glow * day * math.exp(-h * 6.0) * prof.density
+                lut_c[i, j] = col
+                lut_a[i, j] = min(0.95, a)
+            lut_f[i] = [c * (0.3 + 0.7 * day) for c in prof.fog]
+            lut_fd[i] = prof.fog_density * (0.35 + 0.65 * day)
+        self.atm_lut_c = lut_c.reshape(-1, 3)
+        self.atm_lut_a = lut_a.ravel()
+        self.atm_lut_f = lut_f
+        self.atm_lut_fd = lut_fd
+        # La niebla llena lo que queda por debajo de esta altitud absoluta (valles, cuencas).
+        base = np.where(self.sea > 0, np.maximum(self.sea, self.H), self.H)
+        self.fog_top = float(np.percentile(base, 40)) + prof.fog_height
 
     def _map_palette(self, canvas: pygame.Surface) -> None:
         self.pal32 = np.array([canvas.map_rgb(tuple(int(c) for c in col)) for col in self.palette],
                               dtype=np.uint32)
         self.pal_fmt = (canvas.get_shifts(), canvas.get_bitsize())
+        rs, gs, bs, _ = canvas.get_shifts()
+
+        def pack(c):
+            c = np.clip(c, 0, 255).astype(np.uint32)
+            return (c[..., 0] << np.uint32(rs)) | (c[..., 1] << np.uint32(gs)) | (c[..., 2] << np.uint32(bs))
+        self.atm_pk = pack(self.atm_lut_c)
+        self.fog_pk = pack(self.atm_lut_f)
+        # Máscara para mezclar al 50 % con una sola operación: (a & m) >> 1 + (b & m) >> 1.
+        self.half_mask = np.uint32(((0xFE << rs) | (0xFE << gs) | (0xFE << bs)) & 0xFFFFFFFF)
 
     def sea_surface(self, ti: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
         """Altura dibujada del líquido en las celdas ti (0 = sin líquido) y la ola sola."""
@@ -216,6 +257,8 @@ class LargeBodyVisual:
         bay = BAYER4[gx, gy].ravel()[sel]
 
         n = self.n
+        if self.pal32 is None or self.pal_fmt != (canvas.get_shifts(), canvas.get_bitsize()):
+            self._map_palette(canvas)
         ti = (np.arctan2(ly, lx) * np.float32(n / TAU)).astype(np.int32)
         ti %= n
         Hs = np.take(self.H, ti)
@@ -287,6 +330,7 @@ class LargeBodyVisual:
 
         # --- Cielo: líquido, nubes y atmósfera ----------------------------------
         ai = si[:0]
+        ai_full = None
         if si.size:
             rs_, tis, Hss = r[si], ti[si], Hs[si]
             top_rs = Hss
@@ -351,25 +395,59 @@ class LargeBodyVisual:
                 c0, c1 = atm_w * 0.35, atm_w * 0.6
                 cand = np.flatnonzero(rest & (alt_s > c0) & (alt_s < c1))
                 if cand.size:
-                    cand = cand[np.take(self.cloud_th, tis[cand]) > 0]
+                    # Las nubes derivan despacio con el viento (solo el campo de nubes se desplaza).
+                    den = np.take(self.cloud_den, (tis[cand] + int(t * 1.5)) % n)
+                    mid = np.float32((c0 + c1) * 0.5)
+                    half = np.float32((c1 - c0) * 0.5) * (np.float32(0.35) + np.float32(0.65) * den)
+                    v = np.float32(1) - np.abs(alt_s[cand] - mid) / np.maximum(half, np.float32(1e-3))
+                    keep = (v > 0) & (v * den * np.float32(2.2) > bay[si[cand]])
+                    cand, top = cand[keep], ((alt_s[cand] - mid) / np.maximum(half, np.float32(1e-3)))[keep]
                     if cand.size:
                         cidx = si[cand]
-                        lvl_c = (light(cidx) + np.float32(0.4)).astype(np.int32)
+                        lvl_c = (light(cidx) + np.float32(0.2) + top * np.float32(0.8)).astype(np.int32)
                         np.clip(lvl_c, 0, S.SHADE_LEVELS - 1, out=lvl_c)
                         lvl_c += self.m_cloud * S.SHADE_LEVELS
                         parts_i.append(cidx)
                         parts_l.append(lvl_c)
                         rest[cand] = False
 
-            # Atmósfera con tramado.
-            cand = np.flatnonzero(rest & (alt_s > 0) & (alt_s < np.float32(atm_w)))
-            if cand.size:
-                aidx = si[cand]
-                h = alt_s[cand] * np.float32(1.0 / atm_w)
-                strength = np.float32(1.0) - h
-                strength *= strength
-                strength *= np.float32(0.35) + np.float32(0.6) * np.clip(dir_light(aidx) + np.float32(0.45), 0.0, 1.0)
-                ai = aidx[strength * np.float32(1.15) > bay[aidx]]
+            # Atmósfera: dispersión aproximada según la composición (ver atmosphere.py).
+            prof = self.prof
+            if prof.visible:
+                band = rest & (alt_s > 0) & (alt_s < np.float32(atm_w))
+                if prof.fog_density > 0:
+                    band |= rest & (alt_s > 0) & (rs_ < np.float32(self.fog_top))
+                cand = np.flatnonzero(band)
+                if cand.size:
+                    aidx = si[cand]
+                    hq = (alt_s[cand] * np.float32(ATM_H / atm_w)).astype(np.int32)
+                    np.clip(hq, 0, ATM_H - 1, out=hq)
+                    sq = ((dir_light(aidx) + np.float32(1)) * np.float32((ATM_SUN - 1) * 0.5) + np.float32(0.5)).astype(np.int32)
+                    np.clip(sq, 0, ATM_SUN - 1, out=sq)
+                    k = sq * ATM_H + hq
+                    pk = np.take(self.atm_pk, k)
+                    alpha = np.take(self.atm_lut_a, k)
+                    # Por encima del techo de la capa solo queda la niebla.
+                    alpha[alt_s[cand] >= np.float32(atm_w)] = 0
+                    if prof.fog_density > 0:
+                        fsel = np.flatnonzero(rs_[cand] < np.float32(self.fog_top))
+                        if fsel.size:
+                            fz = (np.float32(self.fog_top) - rs_[cand][fsel]) * np.float32(1.0 / prof.fog_height)
+                            np.minimum(fz, np.float32(1), out=fz)
+                            af = np.take(self.atm_lut_fd, sq[fsel]) * fz
+                            a0 = alpha[fsel]
+                            # Domina el color de la niebla donde es más densa que el aire.
+                            pk[fsel] = np.where(af > a0, np.take(self.fog_pk, sq[fsel]), pk[fsel])
+                            alpha[fsel] = a0 + af * (np.float32(1) - a0)
+                    # Cobertura tramada en dos niveles: mezcla al 50 % y color pleno.
+                    t2 = alpha * np.float32(2.0)
+                    b_ = bay[aidx]
+                    full = t2 > np.float32(1.0) + b_
+                    half = ~full & (t2 > b_)
+                    ai = aidx[half]
+                    a_pk = pk[half]
+                    ai_full = aidx[full]
+                    a_pk_full = pk[full]
 
         if self.pal32 is None or self.pal_fmt != (canvas.get_shifts(), canvas.get_bitsize()):
             self._map_palette(canvas)
@@ -381,14 +459,10 @@ class LargeBodyVisual:
             buf[sel[di]] = self.pal32[lv]
         if ai.size:
             idx = sel[ai]
-            cur = buf[idx]
-            rs, gs, bs, _ = canvas.get_shifts()
-            out = np.zeros(idx.size, dtype=np.uint32)
-            for sh, ac in ((rs, self.atm_col[0]), (gs, self.atm_col[1]), (bs, self.atm_col[2])):
-                ch = ((cur >> np.uint32(sh)) & np.uint32(255)).astype(np.float32)
-                ch = ch * np.float32(0.55) + np.float32(ac * 0.45)
-                out |= ch.astype(np.uint32) << np.uint32(sh)
-            buf[idx] = out | (cur & ~np.uint32(((255 << rs) | (255 << gs) | (255 << bs)) & 0xFFFFFFFF))
+            m = self.half_mask
+            buf[idx] = ((buf[idx] & m) >> np.uint32(1)) + ((a_pk & m) >> np.uint32(1))
+        if ai_full is not None and ai_full.size:
+            buf[sel[ai_full]] = a_pk_full
         region[...] = buf.reshape(nx, ny)
         del region, arr
         return True

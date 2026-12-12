@@ -253,6 +253,7 @@ class Decoration:
     height: float = 0.0
     sway: float = 0.0            # amplitud de balanceo (hierba, hongos)
     phase: float = 0.0
+    lod: list | None = None      # partes simplificadas para la cámara lejana (árboles altos)
 
 
 def _blob(rng, w, h, n=8, base=-1.5):

@@ -27,6 +27,9 @@ _L /= np.linalg.norm(_L)
 _LX, _LY, _LZ = (float(c) for c in _L)
 
 
+LOD_PX = 44   # por debajo de esta altura en pantalla los árboles altos se simplifican
+
+
 class PlanetVisual:
     """Datos de render precalculados para un planeta, en su sistema local.
 
@@ -71,7 +74,10 @@ class PlanetVisual:
         self.flat_matidx = (mat.astype(np.int32) * S.SHADE_LEVELS).ravel()
         self.flat_emis = self.emis.astype(np.float32).ravel()
         self.palette = np.array([b.core, b.crust, b.detail], dtype=np.uint8).reshape(-1, 3)
-        self.atm = np.array(b.atmosphere, dtype=np.float32)
+        from atmosphere import profile_for
+        self.prof = profile_for(planet)
+        # Lunas y asteroides sin aire: sin halo (limbo recortado contra el espacio).
+        self.atm = np.array(self.prof.horizon if self.prof.visible else b.atmosphere, dtype=np.float32)
         self.lit_key = None
         self.flat_base = None
         self.flat_atm = None
@@ -95,8 +101,9 @@ class PlanetVisual:
         self.flat_base = base.astype(np.float32).ravel()
         atm_w = S.ATMOSPHERE_WIDTH
         h = self.sd / atm_w
-        strength = (1.0 - h) ** 2 * (0.3 + 0.55 * np.clip(dirl + 0.4, 0.0, 1.0))
-        self.flat_atm = np.where((self.sd > 0) & (self.sd < atm_w), strength, -1.0).astype(np.float32).ravel()
+        strength = (1.0 - h) ** 2 * (0.3 + 0.55 * np.clip(dirl + 0.4, 0.0, 1.0)) * (0.4 + 0.8 * self.prof.density)
+        has_air = self.prof.visible
+        self.flat_atm = np.where(has_air & (self.sd > 0) & (self.sd < atm_w), strength, -1.0).astype(np.float32).ravel()
 
 
 class PlanetRenderer:
@@ -264,7 +271,11 @@ class PlanetRenderer:
                 return (base.x + (right.x * px + up.x * py) * z,
                         base.y + (right.y * px + up.y * py) * z)
 
-            for part in d.parts:
+            # Los árboles altos usan su versión simplificada (tronco y copa) cuando se ven
+            # pequeños en pantalla; las piezas diminutas no llevan el relleno interior.
+            px_h = d.height * z
+            detailed = px_h >= 14 or not d.lod
+            for part in (d.lod if (d.lod and px_h < LOD_PX) else d.parts):
                 kind, role = part[0], part[1]
                 ramp = b.decor_colors.get(role)
                 if ramp is None:
@@ -277,7 +288,7 @@ class PlanetRenderer:
                 if kind == "poly":
                     pts = [tx(px, py) for px, py in part[2]]
                     pygame.draw.polygon(canvas, ramp[max(0, s - 2)] if not emissive else ramp[s - 1], pts, 0)
-                    inner = _shrink(pts, 0.7)
+                    inner = _shrink(pts, 0.7) if detailed else ()
                     if len(inner) >= 3:
                         pygame.draw.polygon(canvas, col, inner, 0)
                 elif kind == "circle":

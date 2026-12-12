@@ -11,6 +11,7 @@ from background import Background
 from orbital import conic_points, orbital_elements
 from pixelfont import PixelFont
 import lighting
+from atmosphere import camera_sky
 from economy import MINERALS
 from planet_render import PlanetRenderer
 from robot_render import draw_robot
@@ -45,6 +46,9 @@ class Renderer:
         self.ambient = Ambient()          # partículas ambientales (Ajustes)
         self.ambient_drawn = 0
         self.veil = 0.0
+        self._sky = None
+        self.sky_alpha = 0.0
+        self.sky_profile = None
         self.show_fields = False
         self.show_orbits = False
         self.font = PixelFont()
@@ -63,6 +67,7 @@ class Renderer:
         c = self.canvas
         t = world.time
         self.background.draw(c, cam, t)
+        self._draw_sky(world, cam)
 
         if self.show_fields:
             dom = player.gravity.dominant
@@ -116,6 +121,24 @@ class Renderer:
             draw_robot(c, player, pos, up_angle, cam, player.time)
         if aim is not None:
             self._draw_aim(aim, world, cam, t)
+
+    def _draw_sky(self, world, cam) -> None:
+        """Tiñe el fondo con el color del cielo al estar dentro de una atmósfera (etapa 21).
+
+        La opacidad crece al bajar hacia la superficie y desaparece de noche, así que
+        al despegar el cielo se funde poco a poco con el negro del espacio.
+        """
+        lx, ly, _ = lighting.light_dir(cam.pos.x, cam.pos.y)
+        col, a, prof = camera_sky(world, cam.pos, (lx, ly))
+        self.sky_alpha = a
+        self.sky_profile = prof
+        if a < 0.02:
+            return
+        if self._sky is None or self._sky.get_size() != self.canvas.get_size():
+            self._sky = pygame.Surface(self.canvas.get_size())
+        self._sky.fill(tuple(int(min(255, max(0, v))) for v in col))
+        self._sky.set_alpha(int(a * 255))
+        self.canvas.blit(self._sky, (0, 0))
 
     def _draw_ship(self, ship, cam, t: float) -> None:
         c = self.canvas

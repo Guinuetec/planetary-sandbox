@@ -101,7 +101,9 @@ DECOR_COLORS = {
     "cap": hexramp("0e5050", "14807a", "2ab8a0", "9cf8dc"),
     "dead": hexramp("1a1416", "3a2e2c", "5e4c44", "8a7262"),
 }
-DECOR_EMISSIVE = ("glow", "beacon", "crystal", "cap")
+from flora import TREE_COLORS  # noqa: E402  (colores de los árboles altos, etapa 21)
+DECOR_COLORS.update(TREE_COLORS)
+DECOR_EMISSIVE = ("glow", "beacon", "crystal", "cap", "ember")
 DECOR_DENSITY = 2.5     # los mundos grandes llevan más decoración por unidad de arco
 
 
@@ -723,6 +725,9 @@ def generate_large_world(recipe_key: str, radius: float, seed: int) -> LargeWorl
                     continue
                 decorations.append(make_large_decoration(kind, a, rng))
                 count -= 1
+    # Árboles altos procedurales (etapa 21), con su propio generador de azar.
+    from flora import place_trees
+    decorations += place_trees(arcs, h, sea_level, sea_kind, slopes, R, landmark_angles, seed)
 
     for lm in landmarks:
         decorations.append(make_landmark(lm, rng))
