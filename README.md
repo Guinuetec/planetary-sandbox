@@ -206,7 +206,10 @@ estaciones (y en CÉFIRO) y despacio en cualquier sitio con luz.
 | CANTO, ROCALLA, TÉMPANO | Asteroides del cinturón | 28–48 | Se puede aterrizar en ellos |
 | 14 lunas y asteroides | Satélites | 18–105 | CENIZA, ÁMBAR, NIDO, LUMEN, GLACIAR, BRASA, PERLA, ESQUIRLA, BRUMA, GUIJARRO, FACETA, ÓXIDO, YUNQUE, VELO |
 
-- Entre los planetas interiores y los exteriores hay un **cinturón de asteroides** decorativo (miles de rocas; su densidad se ajusta en Ajustes).
+- Entre los planetas interiores y los exteriores hay un **cinturón de asteroides**:
+  - 160 **rocas grandes** con colisión. El piloto automático las esquiva. Si la nave choca, la roca se rompe, la nave rebota y pierde velocidad, y el robot a bordo recibe daño. El robot en el espacio rebota contra ellas, y las rocas que lanzas se rompen (si van muy rápido, rompen también la roca del cinturón). Una roca rota vuelve a formarse al cabo de 90 s.
+  - Alrededor de CANTO, ROCALLA y TÉMPANO hay una **zona despejada** sin rocas grandes, para aterrizar y despegar con seguridad.
+  - Miles de piedras pequeñas y polvo decorativos, sin colisión. Su densidad se ajusta en Ajustes y no cambia las rocas grandes.
 - Cada planeta grande tiene varias regiones con relieve y decoración propios y dos **hitos** que descubrir (16 en total).
 - Hay **64 fragmentos estelares** repartidos por el sistema.
 
@@ -296,7 +299,7 @@ orbital.py        OrbitalSystem: gravitación newtoniana (leapfrog), choques
 rocks.py          Rocas (arrays NumPy) y predicción de trayectoria
 planet.py         Planet: perfil polar del terreno, líquidos, regiones, allanado de plataformas
 worldgen.py       Generación de los planetas grandes: regiones, relieve, mares, ríos, lagos, hitos
-belt.py           Cinturón de asteroides decorativo
+belt.py           Cinturón de asteroides: rocas con colisión, esquiva, grava y polvo
 gasgiant.py       Interior del gigante gaseoso: capas, presión, tormentas, HELIO-3, estación flotante
 player.py         Movimiento del robot: suelo, aire, agua, lava, hielo, gas, propulsores, cable
 robot.py          Esqueleto y animación procedural, batería y cable
@@ -348,7 +351,7 @@ pip install pytest
 python -m pytest -q
 ```
 
-Hay 189 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
+Hay 200 pruebas (unos 3 minutos). Cubren la física y las órbitas, las rocas, los planetas
 y su agua, el robot, la salud, la economía, las naves y sus viajes, el gigante
 gaseoso, el audio, los ajustes y partidas conducidas con eventos reales. Las
 pruebas usan una carpeta temporal y nunca tocan los archivos del jugador. Sin
@@ -365,5 +368,5 @@ ventana: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python -m pytest -q`.
   - 10–17 ms cerca de los planetas exteriores.
 
   En equipos lentos, desactiva las sombras y las partículas ambientales y baja la densidad del cinturón y los efectos del gas en Ajustes.
-- Las rocas del cinturón son decorativas (sin colisión) y las rocas lanzadas no chocan entre sí.
+- En el cinturón solo chocan las rocas grandes (la grava es decorativa), y las rocas lanzadas no chocan entre sí.
 - Algunas laderas superan la pendiente caminable de referencia; la física lo tolera.

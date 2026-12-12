@@ -1,14 +1,17 @@
 """Cinturón de asteroides: miles de rocas que orbitan el Sol entre el gigante
 gaseoso y los mundos exteriores.
 
-Las rocas del cinturón son decorativas (no tienen colisión: atravesarlo es
-seguro), pero se mueven de verdad: cada una gira alrededor del Sol con la
-velocidad angular de una órbita circular (ω ∝ r^-1.5), así que las interiores
-adelantan a las exteriores. Los asteroides en los que se puede aterrizar son
-cuerpos completos (system_config.BELT_BODIES).
+Cada roca gira alrededor del Sol con la velocidad angular de una órbita
+circular (ω ∝ r^-1.5), así que las interiores adelantan a las exteriores. Los
+asteroides en los que se puede aterrizar son cuerpos completos
+(system_config.BELT_BODIES).
 
-El número de rocas y de motas de polvo es configurable (settings.BELT_ROCKS,
-settings.BELT_DUST) para equipos lentos.
+Hay dos clases de rocas:
+- **peligrosas** (HAZARDS, tamaño 14–46): siempre las mismas para una semilla,
+  sea cual sea el ajuste de densidad. Chocan con la nave, el robot y las rocas
+  lanzadas, se rompen y vuelven a formarse al cabo de BROKEN_TIME segundos;
+- **grava** decorativa (tamaño ≤ GRAVEL_MAX), sin colisión. Su número y el del
+  polvo dependen del ajuste de densidad (settings.BELT_ROCKS, settings.BELT_DUST).
 """
 from __future__ import annotations
 
@@ -25,12 +28,21 @@ DUST = np.array((150, 130, 112), dtype=np.int32)
 OUTLINE = (10, 8, 14)
 OMEGA_REF = 0.004           # rad/s en el radio interior
 VERTS = 7
+HAZARDS = 160               # rocas con colisión (independientes del ajuste de densidad)
+GRAVEL_MAX = 12.0           # tamaño máximo de la grava decorativa
+BROKEN_TIME = 90.0          # segundos hasta que una roca rota vuelve a estar
+HIT_SCALE = 0.8             # radio de choque = tamaño · HIT_SCALE (el contorno va de 0,62 a 1)
+CLEAR_MARGIN = 320.0        # zona despejada alrededor de los asteroides aterrizables
+CLEAR_FADE = 140.0          # en este borde las rocas peligrosas se encogen hasta desaparecer
 
 
 class Belt:
     def __init__(self, inner: float, outer: float, seed: int = 4242, rocks: int | None = None,
-                 dust: int | None = None):
+                 dust: int | None = None, clear=()):
         self.inner = float(inner)
+        # Zonas despejadas (x, y, radio): alrededor de cada asteroide aterrizable no hay rocas
+        # peligrosas, para que aterrizar y despegar sea seguro (convención de juego, como el anclaje).
+        self.clear = [(float(x), float(y), float(r)) for x, y, r in clear]
         self.outer = float(outer)
         self.seed = seed
         rng = np.random.default_rng(seed)
@@ -41,11 +53,27 @@ class Belt:
         self.r = np.clip(mid + rng.normal(0, half * 0.45, n), self.inner, self.outer).astype(np.float32)
         self.phase = rng.uniform(0, math.tau, n).astype(np.float32)
         self.omega = (OMEGA_REF * (self.inner / self.r) ** 1.5).astype(np.float32)
-        self.size = (rng.pareto(2.4, n) * 8 + 4).clip(4, 60).astype(np.float32)
+        self.size = (rng.pareto(2.4, n) * 8 + 4).clip(4, GRAVEL_MAX).astype(np.float32)
         self.spin = rng.uniform(-0.6, 0.6, n).astype(np.float32)
         self.spin0 = rng.uniform(0, math.tau, n).astype(np.float32)
         # Contorno irregular de cada roca (radios relativos por vértice).
         self.shape = rng.uniform(0.62, 1.0, (n, VERTS)).astype(np.float32)
+        # Rocas peligrosas: generador propio, así no cambian con la densidad.
+        hr = np.random.default_rng(seed + 7)
+        k = HAZARDS
+        h_r = np.clip(mid + hr.normal(0, half * 0.45, k), self.inner + 40, self.outer - 40)
+        h_phase = hr.uniform(0, math.tau, k)
+        h_size = hr.uniform(14, 46, k) ** 1.0
+        self.n_gravel = n
+        self.r = np.concatenate([self.r, h_r.astype(np.float32)])
+        self.phase = np.concatenate([self.phase, h_phase.astype(np.float32)])
+        self.omega = (OMEGA_REF * (self.inner / self.r) ** 1.5).astype(np.float32)
+        self.size = np.concatenate([self.size, h_size.astype(np.float32)])
+        self.spin = np.concatenate([self.spin, hr.uniform(-0.4, 0.4, k).astype(np.float32)])
+        self.spin0 = np.concatenate([self.spin0, hr.uniform(0, math.tau, k).astype(np.float32)])
+        self.shape = np.concatenate([self.shape, hr.uniform(0.62, 1.0, (k, VERTS)).astype(np.float32)])
+        self.broken = np.zeros(k, dtype=np.float32)       # >0: rota, segundos hasta volver
+        self.hits = 0                                     # choques registrados (pruebas, rendimiento)
         self.dust_r = np.clip(mid + rng.normal(0, half * 0.6, m), self.inner, self.outer).astype(np.float32)
         self.dust_phase = rng.uniform(0, math.tau, m).astype(np.float32)
         self.dust_omega = (OMEGA_REF * (self.inner / self.dust_r) ** 1.5).astype(np.float32)
@@ -54,6 +82,74 @@ class Belt:
     @property
     def count(self) -> int:
         return len(self.r)
+
+    @property
+    def hazard_slice(self) -> slice:
+        return slice(self.n_gravel, len(self.r))
+
+    def update(self, dt: float) -> None:
+        if self.broken.any():
+            self.broken = np.maximum(0.0, self.broken - dt)
+
+    def hazard_state(self, t: float):
+        """(posiciones (K,2), radios de choque (K,), velocidades (K,2), activas (K,)) en el instante t."""
+        hs = self.hazard_slice
+        r, a = self.r[hs].astype(np.float64), (self.phase[hs] + self.omega[hs] * t).astype(np.float64)
+        w = self.omega[hs].astype(np.float64)
+        c, s = np.cos(a), np.sin(a)
+        pos = np.stack([r * c, r * s], axis=1)
+        vel = np.stack([-r * w * s, r * w * c], axis=1)
+        k = self._clear_scale(pos)
+        return pos, self.size[hs].astype(np.float64) * HIT_SCALE * k, vel, (self.broken <= 0.0) & (k > 0.05)
+
+    def _clear_scale(self, pos: np.ndarray) -> np.ndarray:
+        """1 lejos de las zonas despejadas, 0 dentro; las rocas se encogen en el borde."""
+        k = np.ones(len(pos))
+        for x, y, R in self.clear:
+            d = np.hypot(pos[:, 0] - x, pos[:, 1] - y)
+            k = np.minimum(k, np.clip((d - (R - CLEAR_FADE)) / CLEAR_FADE, 0.0, 1.0))
+        return k
+
+    def near_ring(self, x: float, y: float, margin: float) -> bool:
+        d = math.hypot(x, y)
+        return self.inner - margin <= d <= self.outer + margin
+
+    def hit_test(self, x: float, y: float, radius: float, t: float) -> int:
+        """Índice (entre las peligrosas) de la roca que toca un círculo, o -1."""
+        if not self.near_ring(x, y, radius + 60):
+            return -1
+        pos, rad, _, ok = self.hazard_state(t)
+        d = np.hypot(pos[:, 0] - x, pos[:, 1] - y) - rad - radius
+        d[~ok] = np.inf
+        i = int(np.argmin(d))
+        return i if d[i] < 0.0 else -1
+
+    def shatter(self, i: int) -> None:
+        self.broken[i] = BROKEN_TIME
+        self.hits += 1
+
+    def avoidance(self, x: float, y: float, vx: float, vy: float, radius: float, t: float,
+                  look: float) -> tuple[float, float]:
+        """Desvío lateral (unitario · urgencia 0..1) para no chocar con la roca más amenazante.
+
+        Mira 'look' unidades hacia delante en un pasillo del ancho de la nave más un margen.
+        """
+        speed = math.hypot(vx, vy)
+        if speed < 1.0 or not self.near_ring(x, y, look + 60):
+            return 0.0, 0.0
+        fx, fy = vx / speed, vy / speed
+        pos, rad, hv, ok = self.hazard_state(t)
+        dx, dy = pos[:, 0] - x, pos[:, 1] - y
+        ahead = dx * fx + dy * fy
+        side = dx * -fy + dy * fx
+        clear = rad + radius + 28.0
+        m = ok & (ahead > -rad) & (ahead < look) & (np.abs(side) < clear)
+        if not m.any():
+            return 0.0, 0.0
+        i = int(np.flatnonzero(m)[np.argmin(ahead[m])])
+        urgency = float(min(1.0, (1.0 - max(0.0, ahead[i]) / look) * 1.6 + 0.25))
+        sgn = -1.0 if side[i] > 0 else 1.0          # al lado contrario de la roca
+        return -fy * sgn * urgency, fx * sgn * urgency
 
     def contains(self, x: float, y: float) -> bool:
         d = math.hypot(x, y)
@@ -93,8 +189,13 @@ class Belt:
             del arr
         pos = self.positions(t)
         sx, sy = to_screen(pos[:, 0], pos[:, 1])
-        rad = self.size * z
+        size = self.size
+        if self.clear:
+            size = size.copy()
+            size[self.n_gravel:] *= self._clear_scale(pos[self.n_gravel:]).astype(np.float32)
+        rad = size * z
         ok = (sx > -rad) & (sx < W + rad) & (sy > -rad) & (sy < H + rad)
+        ok[self.n_gravel:] &= (self.broken <= 0.0) & (size[self.n_gravel:] > 0.5)
         idx = np.flatnonzero(ok)
         if len(idx) == 0:
             return 0

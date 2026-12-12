@@ -61,13 +61,13 @@ def test_options_are_really_applied(game):
     assert g.apply_options() == ""
     assert g.renderer.gas.quality == 0
     rocks, dust = opt.BELT_LEVELS[0]
-    assert g.world.belt.count == rocks and len(g.world.belt.dust_r) == dust
+    assert g.world.belt.n_gravel == rocks and len(g.world.belt.dust_r) == dust
     assert g.audio.master == 0.0 and g.audio.music_volume == 0.3
     assert not g.camera.rotate_with_player and not g.hud.show_help and not g.hud.show_fps
     g.frame(1 / 60)                    # se dibuja sin errores con los ajustes bajos
     o.mute, o.belt_density, o.gas_fx = False, 2, 2
     g.apply_options()
-    assert g.audio.master == o.master and g.world.belt.count == S.BELT_ROCKS and g.renderer.gas.quality == 2
+    assert g.audio.master == o.master and g.world.belt.n_gravel == S.BELT_ROCKS and g.renderer.gas.quality == 2
 
 
 def test_window_scale_changes_window_size(game):

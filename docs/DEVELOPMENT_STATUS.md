@@ -25,6 +25,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 9 | `9710a84` | Preparación de la versión: README nuevo, capturas, correcciones encontradas en la revisión final (ver abajo) |
 | 10 | `2de4474` | Pulido visual y sensación de juego: sombras, partículas ambientales, viento, temblor, transiciones, rendimiento (ver abajo) |
 | 11 | `a9beede` | Persistencia de la partida: nave, robot, hitos y mundos visitados (ver abajo) |
+| 12 | (pendiente de commit) | Cinturón con colisión y piloto automático que esquiva (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -152,9 +153,23 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **Pruebas**: `tests/test_savegame.py` (18): reinicio completo con dos mundos distintos, guardado en pleno vuelo, robot en una luna pequeña, 13 casos de datos dañados, combustible y orientación fuera de rango, archivo corrupto. `tests/conftest.py` borra `savegame.json` antes de cada prueba para que las demás empiecen en el punto de inicio.
 - **Comprobado a mano** (sin ventana, carpeta temporal): el guardado automático escribe el archivo a los 30 s y un segundo arranque lo carga sin errores.
 
+### Etapa 12: cinturón con colisión (hecha)
+
+- **`belt.py`**:
+  - 160 **rocas peligrosas** (`HAZARDS`, tamaño 14–46) con un generador propio (`seed + 7`), así que son las mismas con cualquier ajuste de densidad. La grava decorativa se limita a un tamaño de 12: toda roca grande que se ve es peligrosa.
+  - `hazard_state(t)` (posiciones, radios de choque, velocidades orbitales, activas), `hit_test`, `shatter` (rota durante `BROKEN_TIME` = 90 s; no se dibuja ni choca) y `avoidance` (desvío lateral según la roca más amenazante en un pasillo por delante).
+  - **Zonas despejadas** alrededor de CANTO, ROCALLA y TÉMPANO (radio + 320): las rocas peligrosas se encogen en un borde de 140 u y dentro no existen. Es una convención de juego, como el anclaje de los cuerpos: sin ella, las órbitas de las rocas cruzan los asteroides aterrizables y el choque en la aproximación final era inevitable.
+- **Nave** (`ships.py`): en crucero, y en la aproximación final hasta 150 u del punto de llegada, el piloto automático suma el desvío a la velocidad deseada (`Ship.avoid_belt`). Si choca: la roca se rompe, la nave rebota amortiguada, sale de la roca y emite `belt_hit`.
+- **Juego** (`game.py`): `belt_hit` da sonido, esquirlas, temblor, aviso y daño al robot a bordo (`BELT_HIT_DAMAGE` · velocidad). El robot en el espacio rebota contra las rocas (`_belt_player`), con daño por encima de 60 u/s. Causa de muerte "CHOQUE CON UN ASTEROIDE".
+- **Rocas lanzadas** (`World._belt_rocks`): se rompen contra las rocas del cinturón; por encima de `BELT_BREAK_SPEED` (500 u/s) rompen también la del cinturón.
+- Cambiar la densidad en Ajustes reconstruye el cinturón conservando las zonas despejadas y las rocas rotas.
+- **Medido** (160 viajes desde TERRA a 8 destinos, 4 momentos distintos y las 5 naves): sin esquivar, 18 choques; esquivando, **0**. Todos aterrizan, y el tiempo total de viaje sube un 1 % (2404 → 2428 s).
+- **Pruebas**: `tests/test_belt.py` (11): rocas independientes de la densidad, zonas despejadas, choque de la nave (rotura, rebote, regeneración), 6 rutas que chocan sin esquivar y no chocan esquivando, rocas lanzadas lenta y rápida, rebote y daño del robot, cambio de densidad. `test_options` y `test_outer` usan ahora `n_gravel` (el número de rocas decorativas), porque `count` incluye las peligrosas.
+- Comprobado visualmente: el cinturón se dibuja igual y no hay saltos en el borde de las zonas despejadas.
+
 ## Estado actual
 
-- Etapas 1–11 terminadas. 189 pruebas pasan (~3,3 min).
+- Etapas 1–12 terminadas. 200 pruebas pasan (~3,4 min).
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -166,16 +181,16 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 9 | Preparación de la versión: README completo y preciso (instalación, controles, funciones, problemas conocidos, instrucciones para Windows), pruebas finales, capturas en `docs/` | hecha |
 | 10 | Pulido visual y sensación de juego: tramado coherente, sombras, materiales, vegetación y detalles, mejores estaciones y naves, contador de FPS e información de rendimiento, transiciones de UI, partículas ambientales, sonido ambiental, cámara. Con ajustes para los efectos caros | hecha |
 | 11 | Persistencia de la partida: guardar y restaurar la nave activa (cuerpo, posada o en plataforma, combustible) y dónde está el robot; datos dañados → valores seguros | hecha |
-| 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | pendiente |
+| 12 | Cinturón con colisión: las rocas del cinturón chocan con la nave en crucero y con las rocas lanzadas; el piloto automático las esquiva | hecha |
 | 13 | Mapa del sistema completo: la vista de mapa puede alejarse hasta ver todo el sistema centrado en el Sol, con cuerpos, estaciones y la nave | pendiente |
 | 14 | Verificación y robustez: integración continua con pruebas en Linux, Windows y macOS (GitHub Actions), pendientes caminables, revisión final | pendiente |
 | 15 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares. No empezar antes de completar las etapas 6–14 | no empezar |
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 189 pruebas.
-2. Etapa 12: cinturón con colisión (ver tabla).
-3. Después, etapas 13 y 14.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 200 pruebas.
+2. Etapa 13: mapa del sistema completo (ver tabla).
+3. Después, la etapa 14.
 4. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py`.
 
 ## Problemas conocidos y tareas pendientes
@@ -188,7 +203,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 - **`Station.floating` y `Station.altitude`** no se usan: las estaciones flotantes son `gasgiant.SkyStation`.
 - **`LEGACY_LAUNCHERS`** está calibrado para la disposición antigua y no se usa; sirve solo de referencia.
 - **Pendientes en algunos terrenos**: superan el límite caminable de 0,95, también en código anterior (Titán ~1,37). La física lo tolera.
-- **Rocas del cinturón decorativas**: sin colisión. Etapa 12.
+- **Cinturón**: solo chocan las 160 rocas grandes; la grava y el polvo son decorativos. Las rocas lanzadas no chocan entre sí.
 - **Mapa**: la vista de mapa solo se aleja alrededor del planeta actual. Etapa 13.
 - **Gigante gaseoso**:
   - el robot a pie no puede recoger minerales sólidos dentro del gas (no hay);

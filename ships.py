@@ -66,6 +66,7 @@ class Ship:
         self.home = (planet, angle)     # último lugar donde se posó (para rescates)
         self._takeoff_alt0 = None
         self.events: list = []
+        self.avoid_belt = True          # el piloto automático esquiva las rocas del cinturón
         self.world = world
         self._place_landed()
 
@@ -245,7 +246,16 @@ class Ship:
         top = self.design.speed
         frame_v = dst.velocity if final else Vector2()
         want = min(top, math.sqrt(2 * S.SHIP_ACCEL * max(0.0, dist - 20)) + 60) if final else top
-        dv = to.normalize() * want + frame_v - self.vel if dist > 1e-6 else -self.vel
+        desired = to.normalize() * want if dist > 1e-6 else Vector2()
+        belt = getattr(world, "belt", None) if world is not None else None
+        if belt is not None and self.avoid_belt and (not final or dist > 150) and desired.length_squared() > 1:
+            # Esquivar las rocas del cinturón: desvío lateral proporcional a la urgencia.
+            look = max(350.0, self.vel.length() * 1.6)
+            ax, ay = belt.avoidance(self.pos.x, self.pos.y, self.vel.x, self.vel.y,
+                                    self.hit_radius, world.time, look)
+            if ax or ay:
+                desired = (desired.normalize() + Vector2(ax, ay) * 1.8).normalize() * want
+        dv = desired + frame_v - self.vel
         step = S.SHIP_ACCEL * dt
         if dv.length() > step:
             dv.scale_to_length(step)
@@ -261,6 +271,8 @@ class Ship:
         if not self.autopilot_free:
             self.fuel = max(0.0, self.fuel - d / 1000.0 * self.design.fuel_per_1000)
         self.gear = 0.0
+        if belt is not None:
+            self._belt_contact(belt, world.time)
         if final and dist < 40 and dst.kind == "gas":
             self.state = "dive"
             self.planet = dst
@@ -279,6 +291,30 @@ class Ship:
             self._land_start_alt = self.alt
             self._land_start_heading = self.heading
             self.events.append(("approach", dst))
+
+    @property
+    def hit_radius(self) -> float:
+        return self.design.length * 0.45
+
+    def _belt_contact(self, belt, t: float) -> None:
+        """Choque con una roca del cinturón: la roca se rompe y la nave rebota y pierde velocidad."""
+        i = belt.hit_test(self.pos.x, self.pos.y, self.hit_radius, t)
+        if i < 0:
+            return
+        pos, rad, rv, _ = belt.hazard_state(t)
+        rock = Vector2(float(pos[i, 0]), float(pos[i, 1]))
+        rvel = Vector2(float(rv[i, 0]), float(rv[i, 1]))
+        n = self.pos - rock
+        n = n.normalize() if n.length_squared() > 1e-9 else Vector2(1, 0)
+        rel = self.vel - rvel
+        speed = rel.length()
+        vn = rel.dot(n)
+        if vn < 0:
+            rel -= n * vn * 1.4                 # rebote amortiguado
+        self.vel = rvel + rel * 0.45
+        self.pos = rock + n * (float(rad[i]) + self.hit_radius + 1.0)
+        belt.shatter(i)
+        self.events.append(("belt_hit", (rock, speed, float(rad[i]))))
 
     def _update_landing(self, dt: float, world) -> None:
         p = self.planet

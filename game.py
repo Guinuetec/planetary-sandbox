@@ -46,6 +46,7 @@ DEATH_TEXT = {
     "lava": "DAÑOS POR LAVA",
     "pressure": "APLASTADO POR LA PRESIÓN",
     "lightning": "ALCANZADO POR UN RAYO",
+    "belt": "CHOQUE CON UN ASTEROIDE",
 }
 
 
@@ -171,8 +172,11 @@ class Game:
         self.renderer.gas.quality = o.gas_fx
         b = self.world.belt
         rocks, dust = opt.BELT_LEVELS[o.belt_density]
-        if b is not None and (b.count != rocks or len(b.dust_r) != dust):
-            self.world.belt = Belt(b.inner, b.outer, b.seed, rocks=rocks, dust=dust)
+        if b is not None and (b.n_gravel != rocks or len(b.dust_r) != dust):
+            nb = Belt(b.inner, b.outer, b.seed, rocks=rocks, dust=dust, clear=b.clear)
+            nb.broken[:] = b.broken               # las rocas rotas siguen rotas
+            nb.hits = b.hits
+            self.world.belt = nb
         self.audio.set_volumes(0.0 if o.mute else o.master, o.sfx, o.music)
         self.camera.rotate_with_player = o.camera_rotate
         self.hud.show_help = o.show_help
@@ -586,6 +590,13 @@ class Game:
                 n = body.radial(sh.angle)
                 w.particles.burst(body.surface_point(sh.angle), n, 24, 80, body.biome.atmosphere,
                                   spread=1.4, life=0.8, fade_color=(40, 40, 50))
+            elif ev == "belt_hit":
+                rock, speed, rad = body
+                self._belt_burst(rock, sh.pos, speed, rad)
+                if self.boarded:
+                    self.player.health.damage(speed * S.BELT_HIT_DAMAGE, "belt")
+                    self.shake.add(min(0.7, 0.25 + speed / 900))
+                    self.hud.toast("¡IMPACTO CON UN ASTEROIDE!", (255, 160, 120))
             elif ev == "cruise":
                 if self.boarded:
                     self.hud.toast("PILOTO AUTOMÁTICO · CRUCERO", (140, 220, 255))
@@ -742,6 +753,7 @@ class Game:
             return
         self.player.update(dt, inp, w)
         p = self.player
+        self._belt_player(p)
         for g in w.geysers:
             if g.try_trigger(p):
                 self.sfx("geyser", g.base())
@@ -977,6 +989,44 @@ class Game:
                        m.ramp[3])
         self.world.inventory = dict(inv.items)
         return got
+
+    def _belt_burst(self, rock: Vector2, toward: Vector2, speed: float, rad: float) -> None:
+        """Una roca del cinturón se rompe: sonido, polvo y esquirlas."""
+        n = toward - rock
+        n = n.normalize() if n.length_squared() > 1e-9 else Vector2(1, 0)
+        self.sfx("impact", rock, min(1.0, 0.5 + speed / 600))
+        self.world.particles.burst(rock + n * rad * 0.6, n, 26, 50 + speed * 0.25, (164, 142, 118),
+                                   spread=math.pi, life=1.1, fade_color=(52, 42, 38))
+
+    def _belt_player(self, p) -> None:
+        """El robot en el espacio rebota contra las rocas del cinturón."""
+        belt = self.world.belt
+        if belt is None or p.grounded or p.planet is not None:
+            return
+        c = p.body_center
+        i = belt.hit_test(c.x, c.y, 7.0, self.world.time)
+        if i < 0:
+            return
+        pos, rad, rv, _ = belt.hazard_state(self.world.time)
+        rock = Vector2(float(pos[i, 0]), float(pos[i, 1]))
+        rvel = Vector2(float(rv[i, 0]), float(rv[i, 1]))
+        n = c - rock
+        n = n.normalize() if n.length_squared() > 1e-9 else Vector2(1, 0)
+        rel = p.vel - rvel
+        vn = rel.dot(n)
+        if vn >= 0:
+            return                                   # ya se aleja
+        speed = -vn
+        p.vel = rvel + rel - n * vn * 1.6            # rebote
+        push = n * (float(rad[i]) + 7.5) - (c - rock)
+        p.pos += push
+        p.prev_pos += push
+        if speed > 60:
+            p.health.damage((speed - 60) * S.BELT_ROBOT_DAMAGE, "belt")
+            self.shake.add(min(0.5, speed / 600))
+        self.sfx("impact", rock, min(1.0, 0.3 + speed / 400))
+        self.world.particles.burst(rock + n * float(rad[i]), n, 8, 40, (164, 142, 118),
+                                   spread=1.2, life=0.5, fade_color=(52, 42, 38))
 
     def _handle_player_events(self) -> None:
         p = self.player

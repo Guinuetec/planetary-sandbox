@@ -8,6 +8,7 @@ from pygame.math import Vector2
 
 import settings as S
 import system_config as C
+import belt as belt_mod
 from belt import Belt
 from economy import RECIPE_MINERALS, SMALL_BODY_MINERALS
 from input_state import InputState
@@ -63,7 +64,7 @@ def test_outer_planets_have_distinct_terrain(world):
 
 def test_belt_rocks_orbit_and_are_configurable():
     b = Belt(11000, 12800, rocks=500, dust=300)
-    assert b.count == 500
+    assert b.n_gravel == 500 and b.count == 500 + belt_mod.HAZARDS
     p0 = b.positions(0.0)
     p1 = b.positions(100.0)
     r0 = np.hypot(p0[:, 0], p0[:, 1])
