@@ -30,7 +30,7 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 14 | `e4ca0d6` | Pendientes caminables, integración continua en Linux/Windows/macOS, `--frames` (ver abajo) |
 | 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 | 16 | `5a0a3d7` | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
-| 17 | (ver abajo) | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
+| 17 | `218ed6b` | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
