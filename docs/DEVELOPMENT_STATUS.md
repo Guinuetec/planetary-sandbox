@@ -31,7 +31,8 @@ Documento de traspaso para continuar el trabajo en otra sesión. Se actualiza al
 | 15 | `0aad4af` | Cable de carga avanzado: tendido por el suelo, carrete, 5 longitudes, tensión, carga según la longitud (ver abajo) |
 | 16 | `5a0a3d7` | Barra rápida, inventario 5×3 con arrastrar y soltar, robot como objeto fijo, celdas de energía, árbol de mejoras (ver abajo) |
 | 17 | `218ed6b` | Menú principal animado, 6 ranuras de partida versionadas, F11 pantalla completa, partida completa en la ranura (ver abajo) |
-| 19 | (ver git log) | Robot rediseñado: piezas, articulaciones, pinza, carrete, giro suave, gestos en reposo, pose de carga, polvo al pisar (ver abajo) |
+| 19 | `cf6e5f7` | Robot rediseñado: piezas, articulaciones, pinza, carrete, giro suave, gestos en reposo, pose de carga, polvo al pisar (ver abajo) |
+| 20 | (ver git log) | Fallo de los océanos que se deslizaban con el tiempo (causa raíz corregida) y agua con profundidad, crestas, reflejos, espuma y transparencia (ver abajo) |
 
 ### Etapa 6: gigante gaseoso (hecha)
 
@@ -331,9 +332,20 @@ Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sig
 - **Pruebas** `tests/test_robot_visual.py` (6): giro suave y continuidad del punto del cable, al menos 3 gestos distintos en 20 s que paran al moverse, pose y brillo de carga, rodadura de pies, carrete que gira, polvo al pisar y dibujo a zoom 0,5/1,4/2,6/6.
 - **Comprobado** sin ventana: hoja de estados × zooms (`docs/screenshots/robot.png`: reposo, andar, correr, cargar, saltar a zoom 1, 2 y 5) y recortes en el juego a zoom 1,4 y 2,6; la tira de giro muestra el paso suave.
 
+### Etapa 20: océanos que se deslizaban y aspecto del agua (hecha)
+
+- **Síntoma**: al cabo de un rato los mares, lagos y ríos de los planetas grandes "se movían": aparecía agua sobre tierra seca y algunas cuencas se quedaban vacías, aunque al nadar el robot seguía encontrando el agua donde estaba al principio.
+- **Causa raíz** (`large_render.py`): el oleaje se precalculaba en un array `sea_wave = nivel_del_mar[celda] + ola[celda]` y al dibujar se leía con el índice desplazado `(celda + int(t*9)) % n`. Ese desplazamiento debía mover solo la ola, pero movía también el **nivel del mar de cada celda**: el nivel de una celda se leía en otra, unas 9 celdas (4,5 u) más lejos por segundo de juego. La física (`Planet.liquid_at`) siempre usó el nivel correcto, así que lo dibujado y lo simulado se separaban con el tiempo. Además el período de la ola (24 celdas) no dividía `n`, lo que dejaba una costura que también se desplazaba.
+  - Medido antes del arreglo (celdas secas dibujadas con agua): TERRA 0 a t=0, 13 a t=1 s, 168 a t=60 s, 190 a t=600 s; lo mismo en VERDANT, IGNIS (lava) y UMBRA.
+  - Revisado y descartado: el giro del planeta (`spin_angle` se reduce a [0, 2π)), la conversión local/mundo (la misma en el dibujo y en la física) y la precisión de `world.time` (doble precisión).
+- **Arreglo**: el nivel de cada celda es fijo y la ola es un término aparte, `sea_surface(celdas, t)`: dos senos con un **número entero de crestas por vuelta** (sin costura), fases reducidas a [0, 2π) en doble precisión (vale para cualquier `t`), y amplitud que se calma con poca columna de agua. La superficie se calcula una vez por celda y por frame y luego se consulta por píxel.
+- **Aspecto del agua**: oscurece de forma gradual con la profundidad, línea clara en la superficie, crestas, **reflejo del Sol** tramado en la cara iluminada, **espuma** donde hay poca agua (orillas, ríos), y **transparencia** en aguas someras (junto al lecho se ve el material del fondo, tramado y más oscuro). La lava conserva su brillo.
+- **Pruebas** `tests/test_ocean.py` (4): nunca hay agua dibujada sobre celdas secas ni falta donde hay agua, para tiempos de 0 a 10⁷ s y en todos los planetas con mar; lo dibujado coincide con `liquid_at`; ola sin costura y acotada con `t` enorme; y una costa dibujada a t=0, 1 h y 24 h conserva el agua en el mismo sitio. Con el código anterior fallan 3 de las 4 (comprobado).
+- **Comprobado**: capturas de una costa de TERRA a t=0, 10 min y 2 h (zoom 2,6 y 1,0) con el agua en su cuenca; `docs/screenshots/ocean.png`. Dibujo del planeta a 640×360 con la costa en pantalla: unos 17 ms a zoom 2,6 y 10 ms a zoom 1 (antes 20 y 15; la medida varía entre ejecuciones).
+
 ## Estado actual
 
-- Etapas 1–17 y 19 terminadas. 248 pruebas pasan en Linux (las 242 hasta la etapa 17 también en Windows y macOS: CI run 48995448907). La etapa 18 (taladros) sigue sin empezar; etapas 20–24 en curso.
+- Etapas 1–17, 19 y 20 terminadas. 252 pruebas pasan en Linux (las 242 hasta la etapa 17 también en Windows y macOS: CI run 48995448907). La etapa 18 (taladros) sigue sin empezar; etapas 21–24 en curso.
 - `main.py` arranca y funciona (comprobado 12 s sin ventana).
 
 ## Hoja de ruta (petición "Development Roadmap Expansion")
@@ -353,7 +365,7 @@ Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sig
 | 17 | Menú principal, pantalla completa y resolución, partidas en varias ranuras con formato versionado | hecha |
 | 18 | **Futuro**: minería avanzada con taladros mejorables y naves de carga modulares | no empezar |
 | 19 | Rediseño visual y de animación del robot (petición "Exploration & Visual Expansion") | hecha |
-| 20 | Fallo de los océanos que se mueven con el tiempo (causa raíz + pruebas) y mejor aspecto del agua | pendiente |
+| 20 | Fallo de los océanos que se mueven con el tiempo (causa raíz + pruebas) y mejor aspecto del agua | hecha |
 | 21 | Atmósferas según la composición y árboles altos procedurales según el bioma | pendiente |
 | 22 | Escala planetaria: planetas más grandes, el Sol mayor que NIMBUS, modelo de escala documentado | pendiente |
 | 23 | Cuevas abisales de TITAN con transparencia local del planeta | pendiente |
@@ -361,7 +373,7 @@ Petición "Exploration & Visual Expansion", etapa 19. La etapa 18 (taladros) sig
 
 ## Próximos pasos exactos
 
-1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 248 pruebas.
+1. `git checkout claude/interplanetary-expansion && git pull`, y ejecutar `python -m pytest -q`: deben pasar las 252 pruebas.
 2. Etapas 15–17 terminadas. Conviene que el usuario revise el PR #4 (sin fusionar). La etapa 18 (taladros y naves de carga) solo cuando lo pida.
 3. Para lanzar el juego a mano sin tocar la configuración real: `PLANETARY_SANDBOX_HOME=<carpeta temporal> python main.py` (menú) o `... python main.py --slot 1` (sin menú).
 

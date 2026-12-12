@@ -47,6 +47,15 @@ def _ramp6(color) -> list:
     return [(int(r * k), int(g * k), int(b * k)) for k in (0.38, 0.52, 0.66, 0.8, 0.92, 1.0)]
 
 
+WAVE_AMP = 0.9        # unidades de mundo
+WAVE_SPEED = (2.4, -3.7)  # rad/s de las dos componentes del oleaje
+
+
+def wave_phases(t: float) -> tuple[float, float]:
+    """Fases del oleaje reducidas a [0, 2π) en doble precisión: valen para cualquier t."""
+    return tuple((float(t) * w) % TAU for w in WAVE_SPEED)
+
+
 class LargeBodyVisual:
     def __init__(self, planet):
         self.texel = S.LARGE_TEXEL
@@ -114,15 +123,36 @@ class LargeBodyVisual:
         self.surf_emis = self.emis_mat[self.surf].astype(np.float32)
         self.surf6 = self.surf * S.SHADE_LEVELS
         self.sub6 = self.sub * S.SHADE_LEVELS
-        # Nivel del líquido con oleaje precalculado (se desplaza con el tiempo).
-        i = np.arange(n, dtype=np.float32)
-        wave = np.sin(i * np.float32(TAU * 0.5 / 12.0)) * np.float32(0.9)
-        self.sea_wave = np.where(self.sea > 0, self.sea + wave, 0.0).astype(np.float32)
+        # Líquido. El nivel de cada celda (self.sea) es FIJO y es el mismo que usa la
+        # física (Planet.liquid_at); el oleaje es un término aparte que se suma encima
+        # (ver sea_surface). Antes se desplazaba el índice de un array que mezclaba nivel
+        # y ola, y con el tiempo los mares "resbalaban" sobre el terreno (etapa 20).
+        self.theta = (np.arange(n, dtype=np.float64) * (TAU / n)).astype(np.float32)
+        column = np.where(self.sea > 0, self.sea - self.H, np.float32(0)).astype(np.float32)
+        self.sea_column = np.maximum(column, np.float32(0))
+        # Las olas se calman en la orilla y en aguas someras (ríos, charcas).
+        self.wave_amp = (np.float32(WAVE_AMP) * np.clip(self.sea_column / np.float32(6.0), 0.0, 1.0)
+                         ).astype(np.float32)
+        # Número entero de crestas por vuelta: el oleaje no tiene costura en el ángulo 0.
+        self.wave_k = (max(1, round(n / 24.0)), max(1, round(n / 9.5)))
+        self._cells = np.arange(n)
+        self._surf_t = None
 
     def _map_palette(self, canvas: pygame.Surface) -> None:
         self.pal32 = np.array([canvas.map_rgb(tuple(int(c) for c in col)) for col in self.palette],
                               dtype=np.uint32)
         self.pal_fmt = (canvas.get_shifts(), canvas.get_bitsize())
+
+    def sea_surface(self, ti: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
+        """Altura dibujada del líquido en las celdas ti (0 = sin líquido) y la ola sola."""
+        base = np.take(self.sea, ti)
+        th = np.take(self.theta, ti)
+        p1, p2 = wave_phases(t)
+        k1, k2 = self.wave_k
+        wave = (np.sin(th * np.float32(k1) - np.float32(p1)) * np.float32(0.65)
+                + np.sin(th * np.float32(k2) - np.float32(p2)) * np.float32(0.35))
+        wave *= np.take(self.wave_amp, ti)
+        return np.where(base > 0, base + wave, np.float32(0)).astype(np.float32), wave
 
     # ------------------------------------------------------------------
     def _gas_face(self, planet):
@@ -262,25 +292,54 @@ class LargeBodyVisual:
             top_rs = Hss
             rest = np.ones(si.size, dtype=bool)
             if self.has_sea:
-                shift = int(t * 9.0)
-                sea_w = np.take(self.sea_wave, (tis + shift) % n)
+                # Superficie de todas las celdas (n ≈ 5–7 mil) y luego una consulta por píxel.
+                if self._surf_t != t:
+                    self._surf_t = t
+                    self._surf_cells, self._wave_cells = self.sea_surface(self._cells, t)
+                sea_w = np.take(self._surf_cells, tis)
+                wave_all = np.take(self._wave_cells, tis)
                 liq = rs_ < sea_w
                 if liq.any():
                     li = si[liq]
+                    til = tis[liq]
                     lava = self.sea_kind == 2
                     lm = (self.m_lava if lava else self.m_water) * S.SHADE_LEVELS
-                    below = sea_w[liq] - rs_[liq]
-                    lval = light(li) + (below < np.float32(1.2)) * np.float32(1.0) \
-                        - (below > np.float32(14)) * np.float32(1.0)
+                    below = sea_w[liq] - rs_[liq]          # profundidad del píxel bajo la superficie
+                    above_bed = rs_[liq] - Hss[liq]        # distancia al fondo
+                    column = np.take(self.sea_column, til)
+                    dl = dir_light(li)
+                    # Más oscuro cuanto más hondo (gradual), línea clara en la superficie.
+                    lval = light(li) - np.clip(below * np.float32(1.0 / 9.0), 0.0, 2.6) \
+                        + (below < np.float32(1.2)) * np.float32(1.0)
                     if lava:
                         glow = np.float32(3.0 + 0.6 * math.sin(t * 2.4))
                         lval = np.maximum(lval, bay[li] * np.float32(0.5) + glow)
+                    else:
+                        wv = wave_all[liq]
+                        surf = below < np.float32(1.6)
+                        # Crestas y reflejo del Sol en la cara iluminada.
+                        crest = surf & (wv > np.float32(0.55 * WAVE_AMP))
+                        glint = surf & (dl > np.float32(0.55)) & (bay[li] > np.float32(0.55))
+                        # Espuma en la orilla: poca columna de agua junto a la superficie.
+                        foam = surf & (column < np.float32(2.2)) & \
+                            (bay[li] > np.float32(0.35 + 0.25 * math.sin(t * 3.1)))
+                        lval = lval + crest * np.float32(1.2) + glint * np.float32(1.5)
+                        lval = np.where(foam, np.float32(S.SHADE_LEVELS - 1), lval)
                     if has_emis and not self.gas:
-                        e = np.take(self.surf_emis, ti[li])
+                        e = np.take(self.surf_emis, til)
                         lval = np.where(e > 0, np.maximum(lval, glow_e), lval)
                     lvl_l = lval.astype(np.int32)
                     np.clip(lvl_l, 0, S.SHADE_LEVELS - 1, out=lvl_l)
                     lvl_l += lm
+                    if not lava:
+                        # Transparencia: en aguas someras se ve el fondo (tramado con el material
+                        # del suelo, algo más oscuro) cerca del lecho.
+                        see = (column < np.float32(10)) & (above_bed < np.float32(2.5)) & \
+                            (below > np.float32(1.2)) & (bay[li] < np.float32(0.6 - column * 0.05))
+                        if see.any():
+                            bed = (light(li[see]) - np.float32(1.4)).astype(np.int32)
+                            np.clip(bed, 0, S.SHADE_LEVELS - 1, out=bed)
+                            lvl_l[see] = bed + np.take(self.surf6, til[see])
                     parts_i.append(li)
                     parts_l.append(lvl_l)
                     top_rs = np.maximum(Hss, sea_w)
